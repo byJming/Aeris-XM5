@@ -48,6 +48,13 @@ namespace Aeris
                 Click("RoomAdvanced");Capture("equalizer");
                 shell.ShowTone(false);
                 Capture("device");
+                shell.Page(true);
+                ((Button)root.FindName("FlyoutPrefsBtn")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                var preferences=(Grid)root.FindName("FlyoutPrefs");
+                if (!preferences.IsVisible || preferences.Children.Count!=1)
+                    throw new InvalidOperationException("Flyout settings");
+                Capture("flyout-settings");
+                shell.Page(false);
                 shell.Apply(new Headset { Online=true, State="idle", NeedsPairing=true, GuardAvailable=true, MuteOutput=true });
                 if (((TextBlock)root.FindName("ConnectLabel")).Text!="配对耳机" ||
                     ((CheckBox)root.FindName("Protect")).IsEnabled) throw new InvalidOperationException("First run");

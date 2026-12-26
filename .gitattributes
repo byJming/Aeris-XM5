@@ -3,6 +3,7 @@
 *.patch -text whitespace=-blank-at-eol
 *.cmd text eol=crlf
 *.png binary
+*.webp binary
 Source/Audio/Glimmer.wav binary
 # Preserve the exact upstream notices, including the original line endings.
 LICENSES/third-party/* -text -whitespace

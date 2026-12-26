@@ -10,8 +10,8 @@ using System.Windows.Threading;
 [assembly: AssemblyDescription("WH-1000XM5 · LDAC")]
 [assembly: AssemblyProduct("Aeris")]
 [assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyFileVersion("1.4.0.2")]
-[assembly: AssemblyInformationalVersion("1.4.0-preview.2")]
+[assembly: AssemblyFileVersion("1.6.1.1")]
+[assembly: AssemblyInformationalVersion("1.6.1-preview.1")]
 
 namespace Aeris
 {
@@ -21,6 +21,26 @@ namespace Aeris
         [STAThread]
         static int Main(string[] args)
         {
+#if !QA && !SHOWCASE
+            // Keep WPF types out of the login entry point, including its
+            // exception handler. The CLR resolves them when JITing RunWindow.
+            if (args.Length > 0 && args[0] != "--video" && Array.IndexOf(args, "--background") >= 0)
+            {
+                try { EngineHost.StartBackground(); return 0; }
+                catch (Exception) { return 1; }
+            }
+            if (args.Length == 1 && (args[0] == "--flyout" || args[0] == "--flyout-auto" || args[0] == "--edge"))
+            {
+                try { return OrbitHost.Run(args[0] == "--flyout-auto", args[0] == "--edge"); }
+                catch (Exception) { return 1; } // Never show an activating error dialog.
+            }
+#endif
+            return RunWindow(args);
+        }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        static int RunWindow(string[] args)
+        {
             try
             {
 #if QA
@@ -29,12 +49,6 @@ namespace Aeris
                 return Showcase.Run();
 #else
                 if (args.Length>0 && args[0]=="--video") return Video.Open(args);
-                if (Array.IndexOf(args, "--background") >= 0)
-                {
-                    // A logon launch must not load the presentation or steal focus.
-                    EngineHost.EnsureAsync().GetAwaiter().GetResult();
-                    return 0;
-                }
                 using (var evt = new EventWaitHandle(false, EventResetMode.AutoReset,
                     @"Local\Aeris.XM5.Preview.Show", out bool first))
                 {

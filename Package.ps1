@@ -1,7 +1,7 @@
 #requires -Version 7.0
 # Keep the archive independent of the user's working tree, profiles and logs.
 $ErrorActionPreference = 'Stop'
-$version = '1.4.0-preview.2'
+$version = '1.6.1-preview.1'
 $stem = "Aeris-$version-Windows-x64"
 $output = Join-Path $PSScriptRoot ".build\Release\$version"
 $archive = Join-Path $output "$stem.zip"
@@ -19,7 +19,8 @@ $files += @('Apache-2.0.txt','aptx-adaptive-LICENSE.txt','BTstack-LICENSE.txt',
     'lhdcv5-enc-LICENSE.txt','liblc3-LICENSE.txt','libldac-LICENSE.txt','libldac-NOTICE.txt',
     'micro-ecc-LICENSE.txt','opus-COPYING.txt','rust-crates.txt','ssc-enc-LICENSE.txt',
     'THIRD_PARTY_LICENSES.md') | ForEach-Object { "LICENSES/third-party/$_" }
-$files += @('device','auto','room','start','pairing','equalizer') | ForEach-Object { "docs/$_.png" }
+$files += @('device','auto','room','start','pairing','equalizer','flyout-settings','edge') | ForEach-Object { "docs/$_.png" }
+$files += 'docs/edge.webp'
 foreach ($file in $files) {
     $source = Get-Item -LiteralPath (Join-Path $PSScriptRoot $file)
     if ($source.Length -le 0 -or ($source.Attributes -band [IO.FileAttributes]::ReparsePoint)) {

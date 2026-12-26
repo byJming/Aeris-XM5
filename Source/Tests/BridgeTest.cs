@@ -139,6 +139,12 @@ namespace Aeris
                 File.WriteAllText(path, JsonCodec.Serialize(defaults));
                 Refuse("登录启动");
                 defaults["start_with_windows"] = false;
+                defaults["output_mute"] = false;
+                File.WriteAllText(path, JsonCodec.Serialize(defaults));
+                EngineHost.CheckProfile(data);
+                defaults["output_mute"] = "true";
+                File.WriteAllText(path, JsonCodec.Serialize(defaults));
+                Refuse("不完整");
                 defaults.Remove("output_mute");
                 File.WriteAllText(path, JsonCodec.Serialize(defaults));
                 Refuse("不完整");
@@ -318,6 +324,21 @@ namespace Aeris
                 bridge.Start();
                 Handshake();
                 CheckSetup();
+                var fly = bridge.FlyoutSettings();
+                Check((string)Request("aeris.flyout",new {mode="auto",media=true})["action"]=="get","flyout get");
+                Check(fly.Result.Mode=="auto" && fly.Result.Media,"flyout initial");
+                fly=bridge.FlyoutSettings("manual",false);
+                var opts=Request("aeris.flyout",new {mode="manual",media=false});
+                Check((string)opts["action"]=="set" && (string)opts["mode"]=="manual" && !(bool)opts["media"],"flyout set");
+                Check(fly.Result.Mode=="manual" && !fly.Result.Media,"flyout saved");
+                Rejected(bridge.FlyoutSettings("invalid"),"模式");
+                fly=bridge.FlyoutSettings();
+                Request("aeris.flyout",new {mode="other",media=true});
+                Rejected(fly,"无效");
+                fly=bridge.FlyoutSettings("off");
+                Request("aeris.flyout",fail:true,code:"flyout.damaged");
+                Rejected(fly,"损坏");
+                Rejected(bridge.FlyoutVolume(0,32),"连接");
                 var follow=JsonCodec.Serialize(new {enabled=true,mode="auto",follow=true});
                 var saveTone=bridge.Tone("save",follow);
                 var update=Request("aeris.tone",new {config=new {enabled=true,mode="auto",follow=true},profile="bass",scene="music",detection="confirmed"});
@@ -346,6 +367,11 @@ namespace Aeris
                     info = new { codec = "LDAC", bits = 24, channels = 2, sample_rate = 48000, bitrate_kbps = 660 }
                 } } });
                 var first = Next();
+                Check(first.OrbitStream!=0,"flyout bound stream");
+                var slider=bridge.FlyoutVolume(first.OrbitStream,0);
+                Check((int)Request("stream.set_volume")["volume"]==0,"flyout zero");
+                slider.GetAwaiter().GetResult();
+                Rejected(bridge.FlyoutVolume(first.OrbitStream,128),"范围");
                 Check(first.Battery == 90 && first.Volume == 0 && first.Codec == "LDAC" && first.Bitrate == 660 &&
                     first.Rate == 48000 && first.Bits == 24 && first.Channels == 2, "stream");
                 Write(new { type = "event", rev = 10, @event = new { kind = "profiles", value = new { profiles = Profiles(false) } } });
@@ -424,8 +450,26 @@ namespace Aeris
                 } } });
                 Check(Next().Bitrate == 330, "slow link bitrate overrides requested rate");
 
+                Rejected(bridge.FlyoutVolume(first.OrbitStream,44),"连接");
+                // Only this model's current classic stream may accept a slider write.
+                long revision = 13;
+                long Stream(object value)
+                {
+                    Write(new { type = "event", rev = ++revision, @event = new { kind = "stream", value } });
+                    return Next().OrbitStream;
+                }
+                const string target = "WH-1000XM5";
+                Check(Stream(new { state="streaming", profile=target, info=new { le=true } })==0, "ignore LE stream");
+                Check(Stream(new { state="streaming", profile=target, broadcast=true, info=new {} })==0, "ignore broadcast");
+                Check(Stream(new { state="streaming", profile="Another", info=new { codec="LDAC" } })==0, "ignore non-target");
+                var current = Stream(new { state="streaming", profile=target, info=new { codec="LDAC" } });
+                Check(current!=0 && current!=first.OrbitStream, "new volume binding on reconnect");
+                Rejected(bridge.FlyoutVolume(first.OrbitStream,44),"连接");
+                slider = bridge.FlyoutVolume(current,44);
+                Check((int)Request("stream.set_volume")["volume"]==44, "reconnected volume");
+                slider.GetAwaiter().GetResult();
                 // A missed revision must not let stale settings survive.
-                Write(new { type = "event", rev = 15, @event = new { kind = "settings", value = Settings() } });
+                Write(new { type = "event", rev = revision+2, @event = new { kind = "settings", value = Settings() } });
                 Check(!Next().Online, "revision gap");
                 server.Disconnect();
                 Handshake();

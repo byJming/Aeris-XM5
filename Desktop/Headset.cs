@@ -4,6 +4,8 @@ namespace Aeris
     public sealed class Headset
     {
         public bool Online { get; internal set; }
+        // Nonzero only for the current classic XM5 stream.
+        internal long OrbitStream { get; set; }
         public bool NeedsPairing { get; internal set; }
         public string State { get; internal set; } = "offline";
         public string Message { get; internal set; } = "";

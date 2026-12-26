@@ -1,6 +1,6 @@
 # 从源码构建 Aeris
 
-日常使用请直接[下载实机程序](https://github.com/byJming/Aeris-XM5/releases/tag/v1.4.0-preview.2)。这里记录公开版的源码、构建和验证方法。
+日常使用请直接[下载实机程序](https://github.com/byJming/Aeris-XM5/releases/tag/v1.6.1-preview.1)。这里记录公开版的源码、构建和验证方法。
 
 ## 准备环境
 
@@ -17,8 +17,8 @@ pwsh -NoProfile -File .\Build.ps1
 pwsh -NoProfile -File .\Build-Core.ps1 -Fetch
 ```
 
-- `Build.ps1` 生成 `App/bluecaster.exe`，嵌入自绘图标、WPF 界面和《微光》原始 PCM 片段。
-- `Build-Core.ps1` 获取 [BlueCaster v3.2.0-beta.1](https://github.com/SeiyaFunaokaJP/BlueCaster/tree/c3637d1f645662200b4699cdb5f8833b3dae2eb5)，校验子模块，应用 `Source/Aeris-Core.patch` 并按 Cargo.lock 编译 `App/bluecaster-core.exe` 和 `App/bluecaster-driver.exe`。补丁包含本项目在 Rust 核心上的全部修改，涉及 29 个路径。完整源码可在 `.build/BlueCaster` 阅读。
+- `Build.ps1` 生成 `App/bluecaster.exe`，嵌入自绘图标、主窗口和悬浮窗的 WPF 界面以及《微光》原始 PCM 片段。登录启动、媒体控制与设置解析调用 Windows 自带的 API，无需另装运行时。
+- `Build-Core.ps1` 获取 [BlueCaster v3.2.0-beta.1](https://github.com/SeiyaFunaokaJP/BlueCaster/tree/c3637d1f645662200b4699cdb5f8833b3dae2eb5)，校验子模块，应用 `Source/Aeris-Core.patch` 并按 Cargo.lock 编译 `App/bluecaster-core.exe` 和 `App/bluecaster-driver.exe`。补丁包含本项目在 Rust 核心上的全部修改，涉及 33 个路径。完整源码可在 `.build/BlueCaster` 阅读。
 - 引擎编译时开启 `BLUECASTER_KEEP_OUTPUT_MUTED`。WinUSB 的切换和恢复使用独立的驱动助手。构建脚本不会修改驱动、启动播放器或连接设备。
 - 上游和补丁准备好后，可以不带 `-Fetch` 重试。已有全部离线依赖时可加 `-Offline`。脚本不覆盖 App 中的已有目标，也不重置源码。补丁改变或获取过程意外中断时，请使用全新的构建目录。
 - 通过根目录的 `Aeris.cmd` 启动。桌面窗口负责实例隔离和创建 `Data`。直接运行核心不会使用默认 BlueCaster 配置。不要同时运行另一套占用相同硬件的服务。配对与恢复见 [README](README.md)。
@@ -31,17 +31,17 @@ pwsh -NoProfile -File .\Source\Tests\Measure-Detection.ps1 -Engine .\.build\Blue
 pwsh -NoProfile -File .\Package.ps1
 ```
 
-`Check.ps1` 验证空目录初始化、损坏配置保留、模拟命名管道、驱动授权取消、搜索、配对、调音和离线 WPF 操作。`Measure-Detection.ps1` 用 32 组合成输入检查场景判断。两者均不播放音频或操作实际蓝牙。离线回归无法证明特定适配器能配对、真实曲库识别率或主观音质。
+`Check.ps1` 验证空目录初始化、损坏配置保留、模拟命名管道、驱动授权取消、搜索、配对和调音。悬浮窗使用隔离桌面和模拟的 SMTC 播放器，检查拖动、断流、贴边停留与四档 DPI 下的播放控制对齐。`Measure-Detection.ps1` 用 32 组合成输入检查场景判断。两者均不播放音频或操作实际蓝牙。离线回归无法证明特定适配器能配对、真实曲库识别率或主观音质。
 
 可在 `.build/BlueCaster` 运行核心定向测试。
 
 ```powershell
 $env:BLUECASTER_KEEP_OUTPUT_MUTED = '1'
-cargo test --release --locked -p bt-host -p bluecaster-core -p bluecaster-core-exe --lib --bins -- aeris_ xm5_ldac_ready mute_output::tests tuning::tests scene::tests
+cargo test --release --locked -p bt-host -p bluecaster-core -p bluecaster-core-exe -p hci-transport -p audio-capture --lib --bins -- aeris_ xm5_ldac_ready mute_output::tests tuning::tests scene::tests usb::tests::
 cargo test --release --locked -p a2dp-sink --lib
 ```
 
-`Package.ps1` 从明确列出的文件构建 ZIP 和 SHA-256 校验文件，输出到 `.build/Release/1.4.0-preview.2`。请使用本仓库的构建命令。替换为上游通用二进制、启用其他功能或全工作区编译会改变接口或依赖许可。发布前还需复查二进制内的本地路径和第三方声明。请勿把整个工作目录打包。
+`Package.ps1` 从明确列出的文件构建 ZIP 和 SHA-256 校验文件，输出到 `.build/Release/1.6.1-preview.1`。请使用本仓库的构建命令。替换为上游通用二进制、启用其他功能或全工作区编译会改变接口或依赖许可。发布前还需复查二进制内的本地路径和第三方声明。请勿把整个工作目录打包。
 
 ## 可选工具
 

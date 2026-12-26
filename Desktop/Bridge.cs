@@ -15,6 +15,13 @@ using Json = System.Collections.Generic.Dictionary<string, object>;
 
 namespace Aeris
 {
+    internal sealed class FlyoutOptions
+    {
+        public string Mode { get; set; }
+        public bool Media { get; set; }
+        internal static bool Valid(string mode) => mode == "auto" || mode == "manual" || mode == "off";
+    }
+
     public sealed partial class Bridge : IDisposable
     {
         const string Target = "WH-1000XM5";
@@ -33,6 +40,7 @@ namespace Aeris
             internal long Id;
             internal bool Ready;
             internal bool Quitting;
+            internal long OrbitStream;
             internal Session(string name)
             {
                 Pipe = new NamedPipeClientStream(".", name, PipeDirection.InOut,
@@ -47,6 +55,7 @@ namespace Aeris
         readonly CancellationTokenSource stop = new CancellationTokenSource();
         Session current;
         bool started;
+        long nextStream;
         public event Action<Headset> Changed;
         public event Action<string> Failed;
         public event Action Exiting;
@@ -204,11 +213,65 @@ namespace Aeris
                 if (changed)
                 {
                     var view = View(state);
-                    lock (gate) s.Ready = true;
+                    var stream = Require(state, "stream");
+                    bool target = view.State == "streaming" && Text(stream, "profile") == Target &&
+                        Get(stream, "broadcast") == null && Get(stream, "info") is Json info &&
+                        Get(info, "le") == null && FindProfile(state) != null;
+                    lock (gate)
+                    {
+                        if (!target) s.OrbitStream = 0;
+                        else if (s.OrbitStream == 0) s.OrbitStream = ++nextStream;
+                        view.OrbitStream = s.OrbitStream;
+                        s.Ready = true;
+                    }
                     Changed?.Invoke(view);
                 }
                 frame = await Receive(s.Pipe);
             }
+        }
+
+        internal async Task<FlyoutOptions> FlyoutSettings(string mode = null, bool media = true)
+        {
+            if (mode != null && !FlyoutOptions.Valid(mode))
+                throw new InvalidOperationException("悬浮窗模式无效。");
+            Session s;
+            lock (gate) s = current;
+            if (s == null || !s.Ready || !await commands.WaitAsync(5000).ConfigureAwait(false))
+                throw new InvalidOperationException(Offline);
+            try
+            {
+                object args = mode == null ? (object)new { action = "get" } : new { action = "set", mode, media };
+                var reply = await Request(s, "aeris.flyout", args).ConfigureAwait(false);
+                var data = Require(reply, "result");
+                var saved = Text(data, "mode");
+                if (!FlyoutOptions.Valid(saved) || !(Get(data, "media") is bool enabled))
+                    throw new InvalidOperationException("悬浮窗配置无效。");
+                return new FlyoutOptions { Mode = saved, Media = enabled };
+            }
+            catch (IOException) { throw new InvalidOperationException(Offline); }
+            catch (ObjectDisposedException) { throw new InvalidOperationException(Offline); }
+            catch (InvalidDataException) { throw new InvalidOperationException("无法读取悬浮窗设置。"); }
+            finally { commands.Release(); }
+        }
+
+        // A drag from before a disconnect must not be replayed after reconnect.
+        internal async Task FlyoutVolume(long stream, int volume)
+        {
+            if (volume < 0 || volume > 127) throw new InvalidOperationException("音量超出可调范围。");
+            if (!await commands.WaitAsync(500).ConfigureAwait(false)) throw new InvalidOperationException(Offline);
+            try
+            {
+                Session s;
+                lock (gate)
+                {
+                    s = current;
+                    if (stream == 0 || s == null || s.OrbitStream != stream) throw new InvalidOperationException(Offline);
+                }
+                await Request(s, "stream.set_volume", new { volume }).ConfigureAwait(false);
+            }
+            catch (IOException) { throw new InvalidOperationException(Offline); }
+            catch (ObjectDisposedException) { throw new InvalidOperationException(Offline); }
+            finally { commands.Release(); }
         }
 
         public async Task<string> Tone(string action, string data = "")
@@ -349,6 +412,10 @@ namespace Aeris
                             throw new InvalidOperationException("适配器未就绪，请检查 WinUSB 和厂商固件。");
                         case "settings.save_failed": case "profile.save_failed": throw new InvalidOperationException("无法保存设置，请检查 Data 文件夹的写入权限。");
                         case "settings.output_mute_failed": throw new InvalidOperationException("扬声器静音失败，外放保护未开启。请检查 Windows 默认输出。");
+                        case "flyout.damaged": throw new InvalidOperationException("悬浮窗设置损坏，已保留原文件。");
+                        case "flyout.unavailable": throw new InvalidOperationException("当前核心不支持悬浮窗。");
+                        case "flyout.invalid": throw new InvalidOperationException("悬浮窗设置无效。");
+                        case "flyout.save": throw new InvalidOperationException("无法保存悬浮窗设置。");
                         case "tone.write": throw new InvalidOperationException("无法保存调音设置，请检查 Data 文件夹。");
                         case "tone.invalid": throw new InvalidOperationException("调音参数无效或超出数量上限。");
                         case "tone.damaged": throw new InvalidOperationException("调音配置无法读取。已保留原文件并切回原声。");

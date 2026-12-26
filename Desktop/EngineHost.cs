@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
@@ -10,6 +9,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using Microsoft.Win32;
+using Windows.Data.Json;
 
 namespace Aeris
 {
@@ -74,46 +74,57 @@ namespace Aeris
 
         // No machine-specific profile is shipped. Create only in a new, empty
         // folder. Never regenerate over a damaged or partially moved installation.
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        static void CreateProfile(string data, string path)
+        {
+            Directory.CreateDirectory(data);
+            if (Directory.GetFileSystemEntries(data).Length != 0)
+                throw new InvalidOperationException("Data 中已有其他资料，但缺少设置文件。请保留原目录并重新完整解压。");
+            var defaults = new {
+                schema_version = 10, language = "zh-CN", start_with_windows = false,
+                setup_done = false, check_updates_on_startup = false, notify_connected = false,
+                debug_mode = true, volume_mixer = true, output_mute = true, volume_sync = false,
+                auto_codec = false, connect_at_startup = false, auto_reconnect = false,
+                away_reconnect_mode = "off", away_reconnect_minutes = 1, away_reconnect_count = 10,
+                le_mode = "classic", le_audio_experimental = false, afh = "auto",
+                media_keys = true, tray_click_opens_window = true,
+                dev_overrides = new { idle_suspend_secs = 0 },
+                hotkeys = new { connect_toggle = "ctrl+alt+b" }
+            };
+            var bytes = Encoding.UTF8.GetBytes(new JavaScriptSerializer().Serialize(defaults));
+            using (var f = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                f.Write(bytes, 0, bytes.Length);
+        }
+
         internal static void CheckProfile(string data)
         {
             string path = Path.Combine(data, "settings.json");
-            if (!File.Exists(path))
-            {
-                Directory.CreateDirectory(data);
-                if (Directory.GetFileSystemEntries(data).Length != 0)
-                    throw new InvalidOperationException("Data 中已有其他资料，但缺少设置文件。请保留原目录并重新完整解压。");
-                var defaults = new {
-                    schema_version = 10, language = "zh-CN", start_with_windows = false,
-                    setup_done = false, check_updates_on_startup = false, notify_connected = false,
-                    debug_mode = true, volume_mixer = true, output_mute = true, volume_sync = false,
-                    auto_codec = false, connect_at_startup = false, auto_reconnect = false,
-                    away_reconnect_mode = "off", away_reconnect_minutes = 1, away_reconnect_count = 10,
-                    le_mode = "classic", le_audio_experimental = false, afh = "auto",
-                    media_keys = true, tray_click_opens_window = true,
-                    dev_overrides = new { idle_suspend_secs = 0 },
-                    hotkeys = new { connect_toggle = "ctrl+alt+b" }
-                };
-                var bytes = Encoding.UTF8.GetBytes(new JavaScriptSerializer().Serialize(defaults));
-                using (var f = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-                    f.Write(bytes, 0, bytes.Length);
-            }
-            Dictionary<string, object> settings;
+            if (!File.Exists(path)) CreateProfile(data, path);
+            // The login process needs only five booleans. The inbox WinRT
+            // parser avoids starting ASP.NET's configuration system here.
+            JsonObject settings;
             try
             {
                 var raw = File.ReadAllText(path, new UTF8Encoding(false, true));
-                settings = new JavaScriptSerializer().DeserializeObject(raw) as Dictionary<string, object>;
-                if (settings == null) throw new InvalidDataException();
+                settings = JsonObject.Parse(raw);
             }
             catch (Exception) { throw new InvalidOperationException("无法读取 Data 中的设置。原文件已保留，请检查后重试。"); }
-            bool Is(string key, bool value) => settings.TryGetValue(key, out var x) && x is bool b && b == value;
-            if (!Is("start_with_windows", false))
+            bool? Flag(string key)
+            {
+                var item = settings.GetNamedValue(key, null);
+                return item != null && item.ValueType == JsonValueType.Boolean ? item.GetBoolean() : (bool?)null;
+            }
+            if (Flag("start_with_windows") != false)
                 throw new InvalidOperationException("请先关闭 BlueCaster 自带的登录启动。");
-            if (!(Is("setup_done", true) || Is("setup_done", false)) || !Is("debug_mode", true) || !Is("volume_mixer", true) ||
-                !settings.TryGetValue("output_mute", out var mute) || !(mute is bool))
+            if (!Flag("setup_done").HasValue || Flag("debug_mode") != true || Flag("volume_mixer") != true ||
+                !Flag("output_mute").HasValue)
                 throw new InvalidOperationException("个人配置不完整，未启动耳机服务。");
         }
 
-        public static Task EnsureAsync() => Task.Run(() =>
+        public static Task EnsureAsync() => Task.Run(() => Ensure(true));
+        public static void StartBackground() => Ensure(false);
+
+        static void Ensure(bool checkEarlyExit)
         {
             lock (Gate)
             {
@@ -138,14 +149,16 @@ namespace Aeris
                     launch.EnvironmentVariables["BLUECASTER_CONFIG_DIR"] = Data;
                     using (var child = Process.Start(launch))
                     {
-                        if (child == null || child.WaitForExit(800))
+                        // Only a visible shell can report an early crash.
+                        // Closing the process handle leaves the core running.
+                        if (child == null || (checkEarlyExit && child.WaitForExit(800)))
                             throw new InvalidOperationException("耳机服务启动失败，请查看本地日志。");
                     }
                 }
                 catch (InvalidOperationException) { throw; }
                 catch (Exception) { throw new InvalidOperationException("无法启动耳机服务，请检查程序目录和权限。"); }
             }
-        });
+        }
 
         // GetValue can return null for an unsupported type. Such a value
         // belongs to someone else and must never be replaced.

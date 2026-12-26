@@ -13,6 +13,7 @@ namespace Aeris
         // Test-only fixtures. No pipe or adapter is opened.
         public static int Run(string[] args)
         {
+            if (args.Length == 1 && args[0] == "--orbit") return OrbitTest.RunIsolated();
             var app=new Application();
             var shell=new Shell(true);
             var state=new Headset { Online=true, State="streaming", Volume=34, Battery=60, Bitrate=990,
@@ -124,6 +125,45 @@ namespace Aeris
                 if(shade.Visibility!=Visibility.Collapsed || row.IsChecked!=true)throw new InvalidOperationException("Cancel");
                 shell.Page(true);
                 Capture(shell,"settings");
+                Press((Button)root.FindName("FlyoutPrefsBtn"));
+                var page=(Grid)((Grid)root.FindName("FlyoutPrefs")).Children[0];
+                var modes=(Panel)page.FindName("FlyoutModes");
+                var media=(CheckBox)page.FindName("FlyoutMedia");
+                var edge=(CheckBox)page.FindName("FlyoutEdge");
+                var show=(Button)page.FindName("FlyoutShow");
+                if(!page.IsVisible || !show.IsEnabled || media.IsChecked!=true || !edge.IsEnabled || edge.IsChecked!=true)
+                    throw new InvalidOperationException("Flyout defaults");
+                Capture(shell,"flyout-settings");
+                Press(show);
+                foreach(var name in new[]{"EdgeHint","MediaHint"})
+                {
+                    var caption=(TextBlock)page.FindName(name);
+                    if(caption.ActualHeight>26 || caption.ActualHeight<12)
+                        throw new InvalidOperationException("Flyout caption "+name);
+                }
+                Press((Button)modes.Children[2]);
+                if(show.IsEnabled || media.IsEnabled || edge.IsEnabled || edge.IsChecked!=false)
+                    throw new InvalidOperationException("Flyout disabled");
+                Press((Button)modes.Children[1]);
+                if(!show.IsEnabled || !media.IsEnabled || edge.IsEnabled || edge.IsChecked!=false)
+                    throw new InvalidOperationException("Manual flyout");
+                Press((Button)modes.Children[0]);
+                if(!edge.IsEnabled || edge.IsChecked!=true)throw new InvalidOperationException("Restore edge mode");
+                edge.IsChecked=false;
+                edge.RaiseEvent(new RoutedEventArgs(CheckBox.ClickEvent));
+                if(edge.IsChecked!=false || media.IsChecked!=true || !show.IsEnabled)
+                    throw new InvalidOperationException("Independent edge switch");
+                Press((Button)modes.Children[1]);
+                media.IsChecked=false;
+                media.RaiseEvent(new RoutedEventArgs(CheckBox.ClickEvent));
+                Press((Button)page.FindName("FlyoutBack"));
+                Press((Button)root.FindName("FlyoutPrefsBtn"));
+                if(media.IsChecked!=false || ((Button)modes.Children[1]).FontWeight!=FontWeights.SemiBold)
+                    throw new InvalidOperationException("Flyout preferences");
+                Press((Button)modes.Children[0]);
+                if(edge.IsChecked!=false || media.IsChecked!=false || !edge.IsEnabled)
+                    throw new InvalidOperationException("Restore independent preferences");
+                Press((Button)page.FindName("FlyoutBack"));
                 if(guard.IsChecked!=true)throw new InvalidOperationException("Guard mismatch");
                 state.MuteOutput=false; shell.Apply(state);
                 if(guard.IsChecked!=false || row.IsChecked!=false || !guard.IsEnabled ||

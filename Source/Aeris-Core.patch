@@ -49,11 +49,266 @@ index b4540dcdbe2af7e79429ce0f1e06a40c8c2747c7..f148d00c77003ffac0801f721ed4a281
              Ok(ServiceEvent::DeviceBack(a)) => outln!("Saved device connected: {}", bt_host::addr_str(&a)),
              // The loader's own log lines say it
              Ok(ServiceEvent::Loader(_)) => {}
+diff --git a/app/src/core/src/flyout.rs b/app/src/core/src/flyout.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..69883a06507a1586dbff13aafc1e51a2df5a5e36
+--- /dev/null
++++ b/app/src/core/src/flyout.rs
+@@ -0,0 +1,241 @@
++//! XM5 connection prompts. Only the portable, non-elevated resident installs
++//! this handler. Service events post to the tray without waiting for file I/O.
++
++use std::fs::{self, File};
++use std::io::{self, Read, Write};
++use std::path::{Path, PathBuf};
++use std::sync::Mutex;
++use std::time::{Duration, Instant};
++
++use ipc::{ErrorInfo, Snapshot, StreamState};
++use serde::{Deserialize, Serialize};
++use serde_json::Value;
++
++use crate::state::err;
++
++const TARGET: &str = "WH-1000XM5";
++const COOLDOWN: Duration = Duration::from_secs(60);
++
++pub(crate) fn target(s: &Snapshot) -> bool {
++    s.stream.state == StreamState::Streaming
++        && s.stream.profile.as_deref() == Some(TARGET)
++        && s.stream.broadcast.is_none()
++        && s.stream.info.as_ref().is_some_and(|i| i.le.is_none())
++        && s.profiles.iter().any(|p| p.name == TARGET && !p.le_audio)
++}
++
++#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
++#[serde(rename_all = "lowercase")]
++enum Mode {
++    Auto,
++    Manual,
++    Off,
++}
++
++#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
++#[serde(deny_unknown_fields)]
++struct Settings {
++    mode: Mode,
++    media: bool,
++}
++
++// A missing file means first use. A damaged or unreadable file must never
++// silently enable the overlay or be replaced by a settings change.
++fn load(path: &Path) -> Option<Settings> {
++    let file = match File::open(path) {
++        Ok(file) => file,
++        Err(e) if e.kind() == io::ErrorKind::NotFound => return Some(Settings { mode: Mode::Auto, media: true }),
++        Err(_) => return None,
++    };
++    let mut bytes = Vec::new();
++    file.take(4097).read_to_end(&mut bytes).ok()?;
++    if bytes.len() > 4096 || bytes.iter().find(|b| !b.is_ascii_whitespace()) != Some(&b'{') {
++        return None;
++    }
++    serde_json::from_slice(&bytes).ok()
++}
++
++fn save(path: &Path, settings: &Settings) -> io::Result<()> {
++    let tmp = path.with_extension(format!("json.{}.tmp", std::process::id()));
++    let mut file = File::options().write(true).create_new(true).open(&tmp)?;
++    let result = (|| {
++        serde_json::to_writer(&mut file, settings)?;
++        file.write_all(b"\n")?;
++        file.sync_all()
++    })();
++    drop(file);
++    let result = result.and_then(|()| fs::rename(&tmp, path));
++    if result.is_err() {
++        let _ = fs::remove_file(tmp);
++    }
++    result
++}
++
++pub(crate) struct Flyout {
++    path: PathBuf,
++    settings: Mutex<Option<Settings>>,
++    writer: Mutex<()>,
++    last: Mutex<Option<Instant>>,
++    show: Box<dyn Fn() + Send + Sync>,
++}
++
++impl Flyout {
++    pub(crate) fn new(dir: PathBuf, show: impl Fn() + Send + Sync + 'static) -> Self {
++        let path = dir.join("flyout.json");
++        Self {
++            settings: Mutex::new(load(&path)),
++            path,
++            writer: Mutex::new(()),
++            last: Mutex::new(None),
++            show: Box::new(show),
++        }
++    }
++
++    fn current(&self) -> Option<Settings> {
++        *self.settings.lock().unwrap_or_else(|e| e.into_inner())
++    }
++
++    pub(crate) fn enabled(&self) -> bool {
++        self.current().is_some_and(|s| s.mode != Mode::Off)
++    }
++
++    pub(crate) fn automatic(&self) -> bool {
++        self.current().is_some_and(|s| s.mode == Mode::Auto)
++    }
++
++    pub(crate) fn connected(&self, now: Instant) {
++        if !self.automatic() {
++            return;
++        }
++        let mut last = self.last.lock().unwrap_or_else(|e| e.into_inner());
++        if last.is_some_and(|t| now.saturating_duration_since(t) < COOLDOWN) {
++            return;
++        }
++        *last = Some(now);
++        drop(last);
++        (self.show)();
++    }
++
++    pub(crate) fn request(&self, action: &str, mode: Option<&str>, media: Option<bool>) -> Result<Value, ErrorInfo> {
++        let damaged = || err("flyout.damaged", "error.settings_save");
++        let invalid = || err("flyout.invalid", "error.settings_save");
++        let settings = match (action, mode, media) {
++            ("get", None, None) => self.current().ok_or_else(damaged)?,
++            ("set", Some(mode), Some(media)) => {
++                let mode = match mode {
++                    "auto" => Mode::Auto,
++                    "manual" => Mode::Manual,
++                    "off" => Mode::Off,
++                    _ => return Err(invalid()),
++                };
++                let next = Settings { mode, media };
++                // Serialize only writers. The tray and device events can still
++                // read the last committed values while a write is in progress.
++                let _writer = self.writer.lock().unwrap_or_else(|e| e.into_inner());
++                let previous = self.current().ok_or_else(damaged)?;
++                if load(&self.path) != Some(previous) {
++                    return Err(damaged());
++                }
++                if next != previous {
++                    save(&self.path, &next).map_err(|_| err("flyout.save", "error.settings_save"))?;
++                    *self.settings.lock().unwrap_or_else(|e| e.into_inner()) = Some(next);
++                }
++                next
++            }
++            _ => return Err(invalid()),
++        };
++        serde_json::to_value(settings).map_err(|_| invalid())
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use serde_json::json;
++    use std::sync::Arc;
++    use std::sync::atomic::{AtomicUsize, Ordering};
++
++    fn test_dir(name: &str) -> PathBuf {
++        let path = std::env::temp_dir().join(format!("aeris-flyout-{name}-{}", std::process::id()));
++        fs::create_dir(&path).unwrap();
++        path
++    }
++
++    #[test]
++    fn aeris_flyout_modes_save_only_preferences_and_respect_cooldown() {
++        let dir = test_dir("modes");
++        let count = Arc::new(AtomicUsize::new(0));
++        let shown = count.clone();
++        let flyout = Flyout::new(dir.clone(), move || {
++            shown.fetch_add(1, Ordering::Relaxed);
++        });
++        let now = Instant::now();
++        let defaults = json!({"mode":"auto","media":true});
++        assert_eq!(flyout.request("get", None, None).unwrap(), defaults);
++        assert!(flyout.request("set", Some("sometimes"), Some(true)).is_err());
++        assert!(flyout.request("set", Some("off"), None).is_err());
++        assert!(flyout.request("get", None, Some(true)).is_err());
++        assert!(!flyout.path.exists());
++
++        let manual = json!({"mode":"manual","media":false});
++        assert_eq!(flyout.request("set", Some("manual"), Some(false)).unwrap(), manual);
++        assert!(flyout.enabled() && !flyout.automatic());
++        assert_eq!(serde_json::from_slice::<Value>(&fs::read(&flyout.path).unwrap()).unwrap(), manual);
++        assert_eq!(Flyout::new(dir.clone(), || {}).request("get", None, None).unwrap(), manual);
++        flyout.connected(now);
++        flyout.request("set", Some("off"), Some(true)).unwrap();
++        assert!(!flyout.enabled());
++        flyout.connected(now);
++        assert_eq!(count.load(Ordering::Relaxed), 0);
++        assert_eq!(flyout.request("set", Some("auto"), Some(true)).unwrap(), defaults);
++        flyout.connected(now);
++        flyout.connected(now);
++        flyout.connected(now + Duration::from_secs(59));
++        assert_eq!(count.load(Ordering::Relaxed), 1);
++        flyout.connected(now + Duration::from_secs(60));
++        assert_eq!(count.load(Ordering::Relaxed), 2);
++        fs::remove_file(flyout.path).unwrap();
++        fs::remove_dir(dir).unwrap();
++    }
++
++    #[test]
++    fn aeris_flyout_damaged_or_changed_files_are_never_overwritten() {
++        let dir = test_dir("damaged");
++        let running = Flyout::new(dir.clone(), || {});
++        for bad in [
++            "{",
++            r#"["auto",true]"#,
++            r#"{"mode":"auto"}"#,
++            r#"{"mode":"auto","media":true,"other":"preserve"}"#,
++            r#"{"mode":"always","media":true}"#,
++        ] {
++            fs::write(&running.path, bad).unwrap();
++            let broken = Flyout::new(dir.clone(), || panic!("damaged settings should suppress prompts"));
++            assert!(!broken.enabled());
++            broken.connected(Instant::now());
++            assert_eq!(broken.request("get", None, None).unwrap_err().code, "flyout.damaged");
++            for instance in [&broken, &running] {
++                assert_eq!(instance.request("set", Some("off"), Some(false)).unwrap_err().code, "flyout.damaged");
++            }
++            assert_eq!(fs::read_to_string(&running.path).unwrap(), bad);
++        }
++        fs::remove_file(running.path).unwrap();
++        fs::remove_dir(dir).unwrap();
++    }
++
++    #[test]
++    fn aeris_flyout_save_failure_keeps_the_committed_mode() {
++        let dir = test_dir("save");
++        let flyout = Flyout::new(dir.clone(), || {});
++        flyout.request("set", Some("off"), Some(false)).unwrap();
++        let tmp = flyout.path.with_extension(format!("json.{}.tmp", std::process::id()));
++        fs::write(&tmp, "busy").unwrap();
++        assert_eq!(flyout.request("set", Some("auto"), Some(true)).unwrap_err().code, "flyout.save");
++        assert!(!flyout.enabled());
++        assert_eq!(load(&flyout.path), flyout.current());
++        assert_eq!(fs::read_to_string(&tmp).unwrap(), "busy");
++        fs::remove_file(tmp).unwrap();
++        fs::remove_file(flyout.path).unwrap();
++        fs::remove_dir(dir).unwrap();
++    }
++}
 diff --git a/app/src/core/src/main.rs b/app/src/core/src/main.rs
-index b532fd58e168ec94c276fc1d12e5e9ce4d44e353..d995cf887bb0209dc5f1a94f040139fdca0f459c 100644
+index b532fd58e168ec94c276fc1d12e5e9ce4d44e353..b05d6ed0d3d2d8f55e1f3f07ac5c9bf61ae8bc82 100644
 --- a/app/src/core/src/main.rs
 +++ b/app/src/core/src/main.rs
-@@ -30,6 +30,8 @@ mod resident;
+@@ -17,6 +17,7 @@ mod bundle;
+ mod cli;
+ mod crashes;
+ mod driver;
++mod flyout;
+ mod gaia;
+ mod gatt;
+ mod handover;
+@@ -30,6 +31,8 @@ mod resident;
  mod resync;
  mod rfcomm;
  mod rules;
@@ -62,7 +317,7 @@ index b532fd58e168ec94c276fc1d12e5e9ce4d44e353..d995cf887bb0209dc5f1a94f040139fd
  mod server;
  mod service_host;
  mod service_setup;
-@@ -40,6 +42,13 @@ mod vb_cable;
+@@ -40,6 +43,13 @@ mod vb_cable;
  mod zip;
  
  fn main() {
@@ -77,9 +332,18 @@ index b532fd58e168ec94c276fc1d12e5e9ce4d44e353..d995cf887bb0209dc5f1a94f040139fd
      // The keyboards and mice guard (win_sys::hid_guard), started by a core
      // that passes their input to Windows: no logs, no settings, no window
 diff --git a/app/src/core/src/resident.rs b/app/src/core/src/resident.rs
-index 5a29675f335d6296b6824e74604a071c15b39c01..17dfdeaa9840f6cd1c05c23acbefd484a0a33ade 100644
+index 5a29675f335d6296b6824e74604a071c15b39c01..b159b5fea20c46f49ea4a32628925e49dbda730a 100644
 --- a/app/src/core/src/resident.rs
 +++ b/app/src/core/src/resident.rs
+@@ -1,7 +1,7 @@
+ //! The resident mode: the core service, the IPC server for the UI, and the
+ //! tray icon with its own native menu (opens at once, without the UI:
+ //! profiles to connect, disconnect, open the app, exit). Left click opens
+-//! the UI's flyout.
++//! the main window.
+ 
+ use std::sync::Arc;
+ use std::sync::atomic::Ordering;
 @@ -17,7 +17,7 @@ use ipc::{
  use crate::state::{link_details, remote_chip};
  use tao::event::{Event as TaoEvent, StartCause};
@@ -89,21 +353,41 @@ index 5a29675f335d6296b6824e74604a071c15b39c01..17dfdeaa9840f6cd1c05c23acbefd484
  use tray_icon::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
  use win_sys::notify::{Balloon, BalloonIcon, ClickAction, TrayNotifier};
  
-@@ -30,7 +30,6 @@ enum UserEvent {
+@@ -30,7 +30,7 @@ enum UserEvent {
      Tray(TrayView),
      Menu(String),
      Click,
 -    QuickSettingsOpened,
++    AutoFlyout,
      Balloon(BalloonRequest),
      Quit,
  }
-@@ -94,30 +93,31 @@ pub(crate) fn noise_mode_of(view: &TrayView, id: &str) -> Option<ipc::NoiseMode>
+@@ -94,30 +94,38 @@ pub(crate) fn noise_mode_of(view: &TrayView, id: &str) -> Option<ipc::NoiseMode>
      view.noise_modes.get(i).copied()
  }
  
 -fn build_menu(view: &TrayView) -> Menu {
 -    let lang = view.language.as_str();
--    let menu = Menu::new();
++/// Connecting or waiting for a lost link is also a session the user can stop.
++fn can_connect(stream: ipc::StreamState) -> bool {
++    matches!(stream, ipc::StreamState::Idle | ipc::StreamState::Error)
++}
++
++fn aeris_tooltip(stream: ipc::StreamState, tooltip: &str) -> String {
++    match stream {
++        ipc::StreamState::Connecting => "Aeris · 正在连接".into(),
++        ipc::StreamState::Reconnecting => "Aeris · 正在重连".into(),
++        _ => tooltip.replacen("BlueCaster", "Aeris", 1),
++    }
++}
++
++fn menu_key(state: &CoreState) -> (bool, bool, Option<bool>) {
++    let flyout = state.flyout.get().map(|f| f.enabled());
++    state.with_snapshot(|s| (can_connect(s.stream.state), !s.profiles.is_empty(), flyout))
++}
++
++fn build_menu((connect, saved, flyout): (bool, bool, Option<bool>)) -> Menu {
+     let menu = Menu::new();
 -    let _ = menu.append(&MenuItem::with_id("open", tr(lang, "tray.open", "Open BlueCaster"), true, None));
 -    let _ = menu.append(&PredefinedMenuItem::separator());
 -    // Each by its device (issue #86: profile names are not shown)
@@ -120,26 +404,13 @@ index 5a29675f335d6296b6824e74604a071c15b39c01..17dfdeaa9840f6cd1c05c23acbefd484
 -            let _ = menu.append(&CheckMenuItem::with_id(m.id, m.label, true, m.checked, None));
 -        }
 -        let _ = menu.append(&PredefinedMenuItem::separator());
-+/// Connecting or waiting for a lost link is also a session the user can stop.
-+fn can_connect(stream: ipc::StreamState) -> bool {
-+    matches!(stream, ipc::StreamState::Idle | ipc::StreamState::Error)
-+}
-+
-+fn aeris_tooltip(stream: ipc::StreamState, tooltip: &str) -> String {
-+    match stream {
-+        ipc::StreamState::Connecting => "Aeris · 正在连接".into(),
-+        ipc::StreamState::Reconnecting => "Aeris · 正在重连".into(),
-+        _ => tooltip.replacen("BlueCaster", "Aeris", 1),
++    let _ = menu.append(&MenuItem::with_id("open", "打开 Aeris", true, None));
++    if let Some(enabled) = flyout {
++        let _ = menu.append(&MenuItem::with_id("flyout", "显示耳机悬浮窗", enabled, None));
      }
 -    let _ =
 -        menu.append(&MenuItem::with_id("disconnect", tr(lang, "tray.disconnect", "Disconnect"), view.streaming, None));
-+}
-+
-+fn build_menu(state: &CoreState) -> Menu {
-+    let (stream, saved) = state.with_snapshot(|s| (s.stream.state, !s.profiles.is_empty()));
-+    let menu = Menu::new();
-+    let _ = menu.append(&MenuItem::with_id("open", "打开 Aeris", true, None));
-+    let (id, label, enabled) = if can_connect(stream) {
++    let (id, label, enabled) = if connect {
 +        ("connect", "连接耳机", saved)
 +    } else {
 +        ("disconnect", "断开连接", true)
@@ -151,7 +422,66 @@ index 5a29675f335d6296b6824e74604a071c15b39c01..17dfdeaa9840f6cd1c05c23acbefd484
      menu
  }
  
-@@ -661,8 +661,13 @@ pub fn run(args: &[String]) -> i32 {
+@@ -341,21 +349,40 @@ fn sink_sample(
+ /// HCI capture's size
+ pub(crate) async fn sampler(state: Arc<CoreState>) {
+     let stats = state.service.stats();
++    loop {
++        // No clock or spin while idle. A newly started stream must still
++        // update the live codec/tooltip even if the UI has been closed.
++        while !state.sampling_needed() {
++            state.sampler_wake.notified().await;
++        }
++        sample_active(&state, &stats).await;
++        state.set_rates(None);
++        state.apply_slow_link(None);
++    }
++}
++
++// A fresh interval and counters per active period. Never replay the missed
++// ticks, nor average a new transfer over the preceding disconnected hours.
++async fn sample_active(state: &CoreState, stats: &bt_host::LinkStats) {
+     let mut tick = tokio::time::interval(SAMPLE);
++    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+     let mut last_link: Option<SampleCounters> = None;
+     let mut last_sink: Option<SinkCounters> = None;
+     let mut last_rates: Option<(Instant, LinkTotals)> = None;
+     let mut n: u64 = 0;
+     loop {
+         tick.tick().await;
++        if !state.sampling_needed() {
++            return;
++        }
+         n += 1;
+         let now = Instant::now();
+         if n.is_multiple_of(RATE_TICKS) {
+-            let (mut total, _, _) = crate::state::link_totals(&stats);
++            let (mut total, _, _) = crate::state::link_totals(stats);
+             // LE Audio: its sender's SDUs, not the A2DP counters (they stood
+             // still, and the flow's Audio step warned "no packets sent")
+             let le = state.with_snapshot(|s| s.stream.info.as_ref().is_some_and(|i| i.le.is_some()));
+-            if let Some(h) = state.service.host().filter(|_| le) {
++            if le && let Some(h) = state.service.host() {
+                 let s = h.le_stream_stats();
+                 total.packets = s.sdus_sent;
+                 total.bytes = s.bytes_sent;
+@@ -404,13 +431,13 @@ pub(crate) async fn sampler(state: Arc<CoreState>) {
+         // A new subscription: no rate without the last counters, and a 0 would
+         // show as a dip in the charts
+         if last_link.is_none() {
+-            last_link = Some(SampleCounters::now(&stats, le.as_ref(), now));
++            last_link = Some(SampleCounters::now(stats, le.as_ref(), now));
+             // The backlog peak from before the subscription
+             stats.controller_backlog_peak.take();
+             continue;
+         }
+         let time_ms = state.started.elapsed().as_millis() as u64;
+-        let (mut sample, counters) = link_sample(time_ms, &stats, last_link, now, source_rate, le, voice);
++        let (mut sample, counters) = link_sample(time_ms, stats, last_link, now, source_rate, le, voice);
+         last_link = Some(counters);
+         sample.sink = sink;
+         state.publish(Event::Link(sample));
+@@ -661,8 +688,19 @@ pub fn run(args: &[String]) -> i32 {
              }),
          )
      };
@@ -159,6 +489,12 @@ index 5a29675f335d6296b6824e74604a071c15b39c01..17dfdeaa9840f6cd1c05c23acbefd484
 -    state.refresh_autostart(replaces_v1);
 +    if ipc::instance_suffix() == "-aeris-preview" {
 +        crate::tuning::install(state.config_dir());
++        if !bluecaster_core::paths::service_mode() && matches!(win_sys::pipe_peer::current_process_elevated(), Ok(false)) {
++            let wake = proxy.clone();
++            let _ = state.flyout.set(crate::flyout::Flyout::new(state.config_dir(), move || {
++                let _ = wake.send_event(UserEvent::AutoFlyout);
++            }));
++        }
 +    }
 +    // An isolated instance must leave the installed copy's Run values alone.
 +    if !test_instance {
@@ -167,7 +503,7 @@ index 5a29675f335d6296b6824e74604a071c15b39c01..17dfdeaa9840f6cd1c05c23acbefd484
      // Settings > Shortcut keys
      state.apply_hotkeys();
      {
-@@ -735,7 +740,10 @@ pub fn run(args: &[String]) -> i32 {
+@@ -735,70 +773,64 @@ pub fn run(args: &[String]) -> i32 {
              }
          }));
      }
@@ -179,8 +515,10 @@ index 5a29675f335d6296b6824e74604a071c15b39c01..17dfdeaa9840f6cd1c05c23acbefd484
      if !background {
          launch_ui(None);
      }
-@@ -743,62 +751,38 @@ pub fn run(args: &[String]) -> i32 {
+ 
      let mut tray: Option<TrayIcon> = None;
++    let mut shown_menu = menu_key(&state);
++    let mut shown_tip = String::new();
      // Balloons from the tray icon; on this thread (not Send)
      let mut notifier: Option<TrayNotifier> = None;
 -    let mut view: Option<TrayView> = None;
@@ -206,7 +544,7 @@ index 5a29675f335d6296b6824e74604a071c15b39c01..17dfdeaa9840f6cd1c05c23acbefd484
                  tracing::info!("tray icon: {size} px");
                  let mut b = TrayIconBuilder::new()
 -                    .with_menu(Box::new(build_menu(&v)))
-+                    .with_menu(Box::new(build_menu(&state)))
++                    .with_menu(Box::new(build_menu(shown_menu)))
                      .with_menu_on_left_click(false)
 -                    .with_tooltip(&v.tooltip);
 +                    .with_tooltip("Aeris");
@@ -231,9 +569,22 @@ index 5a29675f335d6296b6824e74604a071c15b39c01..17dfdeaa9840f6cd1c05c23acbefd484
 -                    t.set_menu(Some(Box::new(build_menu(&v))));
 -                    let _ = t.set_tooltip(Some(&v.tooltip));
 -                    image.show(t, v.battery);
-+                    t.set_menu(Some(Box::new(build_menu(&state))));
++                    let menu = menu_key(&state);
++                    if menu != shown_menu {
++                        t.set_menu(Some(Box::new(build_menu(menu))));
++                        shown_menu = menu;
++                    }
 +                    let stream = state.with_snapshot(|s| s.stream.state);
-+                    let _ = t.set_tooltip(Some(aeris_tooltip(stream, &v.tooltip)));
++                    let tip = aeris_tooltip(stream, &v.tooltip);
++                    if tip != shown_tip && t.set_tooltip(Some(&tip)).is_ok() {
++                        shown_tip = tip;
++                    }
++                }
++            }
++            TaoEvent::UserEvent(UserEvent::AutoFlyout) => {
++                // A disconnect or an opt-out may have overtaken the queued event.
++                if state.flyout.get().is_some_and(|f| f.automatic()) && state.with_snapshot(crate::flyout::target) {
++                    launch_ui(Some("--flyout-auto"));
                  }
 -                view = Some(v);
              }
@@ -249,7 +600,7 @@ index 5a29675f335d6296b6824e74604a071c15b39c01..17dfdeaa9840f6cd1c05c23acbefd484
              }
              TaoEvent::UserEvent(UserEvent::Balloon(b)) => match &notifier {
                  Some(n) => show_balloon(n, b),
-@@ -806,29 +790,31 @@ pub fn run(args: &[String]) -> i32 {
+@@ -806,29 +838,32 @@ pub fn run(args: &[String]) -> i32 {
              },
              TaoEvent::UserEvent(UserEvent::Menu(id)) => match id.as_str() {
                  "open" => launch_ui(None),
@@ -266,6 +617,7 @@ index 5a29675f335d6296b6824e74604a071c15b39c01..17dfdeaa9840f6cd1c05c23acbefd484
 -                            && let Err(e) = state.start_profile(&name)
 -                        {
 -                            tracing::warn!("tray: cannot start {name}: {}", e.code);
++                "flyout" if state.flyout.get().is_some_and(|f| f.enabled()) => launch_ui(Some("--flyout")),
 +                "connect" => {
 +                    // Use the same saved device as the Connect shortcut. A
 +                    // page from the headphones may already have connected it.
@@ -295,7 +647,7 @@ index 5a29675f335d6296b6824e74604a071c15b39c01..17dfdeaa9840f6cd1c05c23acbefd484
                  // Settings > Restore or Reset all: the files change now that
                  // nothing holds them, then the core starts again
                  if let Some(change) = crate::settings_backup::take() {
-@@ -846,6 +832,17 @@ pub fn run(args: &[String]) -> i32 {
+@@ -846,6 +881,17 @@ pub fn run(args: &[String]) -> i32 {
  mod tests {
      use super::*;
  
@@ -1032,7 +1384,7 @@ index 0000000000000000000000000000000000000000..d1c38bcb62388d94ea8b3c818d5283c4
 +    }
 +}
 diff --git a/app/src/core/src/server.rs b/app/src/core/src/server.rs
-index d662a5738aab4c23f9a2861cff2cacc6f95ac489..8482df60480e730dfe34438471568728dfd160da 100644
+index d662a5738aab4c23f9a2861cff2cacc6f95ac489..05f8b7e33cc36890d3f44341acb4484048b5960e 100644
 --- a/app/src/core/src/server.rs
 +++ b/app/src/core/src/server.rs
 @@ -215,9 +215,14 @@ async fn session(state: Arc<CoreState>, mut pipe: NamedPipeServer, service: bool
@@ -1051,7 +1403,21 @@ index d662a5738aab4c23f9a2861cff2cacc6f95ac489..8482df60480e730dfe34438471568728
                  let msg = match msg.map(|m| m.map(|v| parse(&client, v))) {
                      Ok(Some(Ok(Frame::Message(m)))) => Ok(Some(*m)),
                      Ok(Some(Ok(Frame::Unreadable(answer)))) => {
-@@ -266,7 +271,7 @@ async fn session(state: Arc<CoreState>, mut pipe: NamedPipeServer, service: bool
+@@ -254,9 +259,12 @@ async fn session(state: Arc<CoreState>, mut pipe: NamedPipeServer, service: bool
+                                     !matches!(tx.try_send(line.clone()), Err(mpsc::error::TrySendError::Closed(_)))
+                                 })
+                             });
+-                            set_subscribed(&state.link_subscribers, &mut link, *k);
++                            if set_subscribed(&state.link_subscribers, &mut link, *k) && *k {
++                                state.sampler_wake.notify_one();
++                            }
+                             let r = r.unwrap_or(false);
+                             if set_subscribed(&state.receiver_subscribers, &mut receiver, r) && r {
++                                state.sampler_wake.notify_one();
+                                 // The state now, not only at the next tick
+                                 state.publish_receiver();
+                             }
+@@ -266,7 +274,7 @@ async fn session(state: Arc<CoreState>, mut pipe: NamedPipeServer, service: bool
                          let ticket = caller.as_ref().and_then(|c| c.ticket.clone());
                          tokio::spawn(async move {
                              let method = method_name(&call);
@@ -1060,26 +1426,53 @@ index d662a5738aab4c23f9a2861cff2cacc6f95ac489..8482df60480e730dfe34438471568728
                              let started = std::time::Instant::now();
                              let r = state.handle(call).await;
                              // The elevated helper's call: its result goes to
-@@ -383,7 +388,8 @@ fn parse(client: &str, v: serde_json::Value) -> Result<Frame, serde_json::Error>
+@@ -383,7 +391,9 @@ fn parse(client: &str, v: serde_json::Value) -> Result<Frame, serde_json::Error>
              let Some(id) = id else { return Err(e) };
              // serde lists every method it knows: not for the client
              let why =
 -                if e.to_string().starts_with("unknown variant") { "unknown method".into() } else { e.to_string() };
 +                if method == "aeris.tone" { "invalid tone request".into() }
++                else if method == "aeris.flyout" { "invalid flyout request".into() }
 +                else if e.to_string().starts_with("unknown variant") { "unknown method".into() } else { e.to_string() };
              tracing::info!("IPC: {client} #{id} {method} not understood: {why}");
              let error = ErrorInfo {
                  code: "ipc.bad_request".into(),
-@@ -396,6 +402,7 @@ fn parse(client: &str, v: serde_json::Value) -> Result<Frame, serde_json::Error>
+@@ -396,6 +406,8 @@ fn parse(client: &str, v: serde_json::Value) -> Result<Frame, serde_json::Error>
  
  /// "stream.start": the method's name on the wire
  fn method_name(call: &Method) -> String {
 +    if matches!(call, Method::AerisTone { .. }) { return "aeris.tone".into(); }
++    if matches!(call, Method::AerisFlyout { .. }) { return "aeris.flyout".into(); }
      serde_json::to_value(call)
          .ok()
          .and_then(|v| v.get("method").and_then(|m| m.as_str()).map(str::to_owned))
+@@ -577,6 +589,24 @@ mod tests {
+         assert_eq!(count.load(Ordering::Acquire), 1);
+     }
+ 
++    #[test]
++    fn aeris_flyout_ipc_rejects_service_use_and_redacts_bad_parameters() {
++        use ipc::access::{Access, access};
++        use serde_json::json;
++        let request = |params| json!({"type": "request", "id": 1, "method": "aeris.flyout", "params": params});
++        for params in [json!({"action":"get"}), json!({"action":"set","mode":"manual","media":false})] {
++            let Ok(Frame::Message(message)) = parse("t", request(params)) else { panic!("not read") };
++            let ClientMessage::Request { call, .. } = *message else { panic!("not a request") };
++            assert_eq!(method_name(&call), "aeris.flyout");
++            assert_eq!(access(&call), Access::NotInService);
++        }
++        let bad = request(json!({"action":"set","mode":"auto","media":"invalid"}));
++        let Ok(Frame::Unreadable(ServerMessage::Response { error: Some(e), .. })) = parse("t", bad) else {
++            panic!("bad arguments accepted");
++        };
++        assert_eq!(e.message.args, ["aeris.flyout", "invalid flyout request"]);
++    }
++
+     /// A request of a method this core does not know is answered, not the
+     /// end of the connection; other unreadable frames still end it
+     #[test]
 diff --git a/app/src/core/src/state.rs b/app/src/core/src/state.rs
-index ad9e8bfacf7311f69ccbb8941c457adba2038904..e61f0bc7ec579aeba3b733fea6efacd5e690b4cd 100644
+index ad9e8bfacf7311f69ccbb8941c457adba2038904..c4fe8ce32f3e10ce6a988eec21d6c58469d4e95d 100644
 --- a/app/src/core/src/state.rs
 +++ b/app/src/core/src/state.rs
 @@ -67,7 +67,7 @@ const MANUAL_STOP_GRACE: Duration = Duration::from_secs(15);
@@ -1104,7 +1497,27 @@ index ad9e8bfacf7311f69ccbb8941c457adba2038904..e61f0bc7ec579aeba3b733fea6efacd5
  /// How long [`CoreState::resume_last_session`] waits for a USB adapter after
  /// the core started, and how often it looks
  /// [`CoreState::watch_le_returning`]: one scan round (the quiet scan, a
-@@ -225,7 +231,7 @@ pub struct CoreState {
+@@ -167,6 +173,10 @@ pub struct CoreState {
+     pub link_subscribers: AtomicUsize,
+     /// Clients subscribed to the receiver test's state
+     pub receiver_subscribers: AtomicUsize,
++    // One sampler. Notify retains a permit even between the check and await.
++    pub sampler_wake: tokio::sync::Notify,
++    // Consumed when the first saved LE Audio profile needs the watcher.
++    pending_le_watch: Mutex<Option<std::sync::Weak<Self>>>,
+     /// The peer receiver test's connection: kept while no window is open
+     pub receiver: ReceiverClient,
+     pub started: Instant,
+@@ -202,6 +212,8 @@ pub struct CoreState {
+     /// A new connection started: its balloon is shown once it streams with
+     /// the codec settled (not after a reconnect of the same connection)
+     connect_announce: AtomicBool,
++    /// Installed once, before the portable resident starts IPC and the device service.
++    pub(crate) flyout: std::sync::OnceLock<crate::flyout::Flyout>,
+     /// Until when the balloon of this connection waits for the battery
+     /// ([`BATTERY_WAIT`])
+     battery_deadline: Mutex<Option<Instant>>,
+@@ -225,7 +237,7 @@ pub struct CoreState {
      /// ([`MANUAL_STOP_GRACE`])
      manual_disconnect: Mutex<Option<Instant>>,
      /// Wakes [`CoreState::watch_idle_listen`] when a stream ends
@@ -1113,7 +1526,7 @@ index ad9e8bfacf7311f69ccbb8941c457adba2038904..e61f0bc7ec579aeba3b733fea6efacd5
      tray: Box<dyn Fn(TrayView) + Send + Sync>,
      quit: Box<dyn Fn() + Send + Sync>,
      balloon: Box<dyn Fn(BalloonRequest) + Send + Sync>,
-@@ -385,6 +391,24 @@ fn json<T: serde::Serialize>(v: &T) -> Value {
+@@ -385,6 +397,24 @@ fn json<T: serde::Serialize>(v: &T) -> Value {
      serde_json::to_value(v).unwrap_or(Value::Null)
  }
  
@@ -1138,7 +1551,7 @@ index ad9e8bfacf7311f69ccbb8941c457adba2038904..e61f0bc7ec579aeba3b733fea6efacd5
  fn to_ipc_profile(p: &CoreProfile, legacy: u16) -> Profile {
      Profile {
          name: p.name.clone(),
-@@ -975,6 +999,20 @@ fn shared_radio_status(r: &hci_transport::shared::SharedRadioStatus) -> SharedRa
+@@ -975,6 +1005,20 @@ fn shared_radio_status(r: &hci_transport::shared::SharedRadioStatus) -> SharedRa
      }
  }
  
@@ -1159,7 +1572,7 @@ index ad9e8bfacf7311f69ccbb8941c457adba2038904..e61f0bc7ec579aeba3b733fea6efacd5
  fn merge_settings(base: &CoreSettings, s: &Settings) -> CoreSettings {
      let mut c = base.clone();
      c.language = s.language.clone();
-@@ -2720,7 +2758,7 @@ fn tray_order(s: &Snapshot) -> Vec<&Profile> {
+@@ -2720,7 +2764,7 @@ fn tray_order(s: &Snapshot) -> Vec<&Profile> {
  
  /// The shortcut key "connect": the device last used (the active profile),
  /// else the tray menu's first
@@ -1168,7 +1581,7 @@ index ad9e8bfacf7311f69ccbb8941c457adba2038904..e61f0bc7ec579aeba3b733fea6efacd5
      let active = s.active_profile.as_ref().filter(|n| s.profiles.iter().any(|p| p.name == **n));
      active.cloned().or_else(|| tray_order(s).first().map(|p| p.name.clone()))
  }
-@@ -2782,6 +2820,12 @@ fn le_side_profile(list: &[CoreProfile], classic: &CoreProfile) -> CoreProfile {
+@@ -2782,6 +2826,12 @@ fn le_side_profile(list: &[CoreProfile], classic: &CoreProfile) -> CoreProfile {
      CoreProfile { name, le_audio: true, ..classic.clone() }
  }
  
@@ -1181,7 +1594,24 @@ index ad9e8bfacf7311f69ccbb8941c457adba2038904..e61f0bc7ec579aeba3b733fea6efacd5
  fn restart_after_save(stream: &StreamStatus, saved: &str) -> bool {
      matches!(stream.state, StreamState::Connecting | StreamState::Streaming | StreamState::Reconnecting)
          && stream.profile.as_deref() == Some(saved)
-@@ -3408,7 +3452,7 @@ impl CoreState {
+@@ -3387,6 +3437,8 @@ impl CoreState {
+             service,
+             link_subscribers: AtomicUsize::new(0),
+             receiver_subscribers: AtomicUsize::new(0),
++            sampler_wake: tokio::sync::Notify::new(),
++            pending_le_watch: Mutex::new(None),
+             receiver: ReceiverClient::new(),
+             started: Instant::now(),
+             rates: Mutex::new(None),
+@@ -3401,6 +3453,7 @@ impl CoreState {
+             mic_note_over: Mutex::new(None),
+             battery_warned: AtomicBool::new(false),
+             connect_announce: AtomicBool::new(false),
++            flyout: std::sync::OnceLock::new(),
+             battery_deadline: Mutex::new(None),
+             quiet_connect: AtomicBool::new(false),
+             fallback: Mutex::new(Fallback::default()),
+@@ -3408,7 +3461,7 @@ impl CoreState {
              default_input: new_default_input(),
              cables_came: Mutex::new(None),
              manual_disconnect: Mutex::new(None),
@@ -1190,7 +1620,46 @@ index ad9e8bfacf7311f69ccbb8941c457adba2038904..e61f0bc7ec579aeba3b733fea6efacd5
              tray,
              quit,
              balloon,
-@@ -3813,6 +3857,7 @@ impl CoreState {
+@@ -3490,6 +3543,16 @@ impl CoreState {
+         self.events.subscribe()
+     }
+ 
++    pub fn sampling_needed(&self) -> bool {
++        self.link_subscribed()
++            || self.receiver_subscribed()
++            || self.with_snapshot(|s| {
++                !matches!(s.stream.state, StreamState::Idle | StreamState::Error)
++                    || s.capture.is_some()
++                    || s.verbose.is_some()
++            })
++    }
++
+     /// Applies an event to the snapshot and sends it to the clients
+     pub fn publish(&self, event: Event) {
+         let mut input = None;
+@@ -3558,8 +3621,20 @@ impl CoreState {
+         if let Some(want) = input {
+             self.default_input.follow(want);
+         }
++        if matches!(event, Event::Stream(_) | Event::Capture(Some(_)) | Event::Verbose(Some(_))) {
++            self.sampler_wake.notify_one();
++        }
++        if matches!(event, Event::Profiles { .. }) {
++            self.start_le_watch_if_needed();
++        }
++        let tray_changed = matches!(
++            event,
++            Event::Stream(_) | Event::Devices(_) | Event::Profiles { .. } | Event::Settings(_)
++        );
+         let _ = self.events.send((rev, Arc::new(event)));
+-        self.update_tray();
++        if tray_changed {
++            self.update_tray();
++        }
+     }
+ 
+     /// What an ABR encoder runs at now into the stream info (the sampler, a
+@@ -3813,6 +3888,7 @@ impl CoreState {
          let mut devices_changed = false;
          match e {
              ServiceEvent::State(state, m) => {
@@ -1198,7 +1667,7 @@ index ad9e8bfacf7311f69ccbb8941c457adba2038904..e61f0bc7ec579aeba3b733fea6efacd5
                  // The scan's LE Audio part runs while the state says so
                  // (Service::scan_devices; the next message ends it)
                  let le_scanning = m.key == LE_SCANNING_KEY;
-@@ -4084,6 +4129,11 @@ impl CoreState {
+@@ -4084,6 +4160,11 @@ impl CoreState {
                  self.start_device_profile(addr, false);
                  return;
              }
@@ -1210,7 +1679,7 @@ index ad9e8bfacf7311f69ccbb8941c457adba2038904..e61f0bc7ec579aeba3b733fea6efacd5
              // A paired classic device initiated a connection while idle
              ServiceEvent::DeviceBack(addr) => {
                  if s.settings.auto_reconnect
-@@ -5411,19 +5461,32 @@ impl CoreState {
+@@ -5411,19 +5492,32 @@ impl CoreState {
          std::thread::Builder::new()
              .name("idle-listen".into())
              .spawn(move || {
@@ -1247,7 +1716,65 @@ index ad9e8bfacf7311f69ccbb8941c457adba2038904..e61f0bc7ec579aeba3b733fea6efacd5
                  }
              })
              .expect("spawning the idle listen thread");
-@@ -6051,6 +6114,10 @@ impl CoreState {
+@@ -5435,7 +5529,18 @@ impl CoreState {
+     /// that do so, and their profile starts (Discussion #834). Headphones
+     /// that only advertise (in use with a phone) are left alone.
+     pub fn watch_le_returning(self: &Arc<Self>) {
+-        let weak = Arc::downgrade(self);
++        *self.pending_le_watch.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::downgrade(self));
++        self.start_le_watch_if_needed();
++    }
++
++    fn start_le_watch_if_needed(&self) {
++        // A classic-only install has no LE return advertisements to scan
++        // for. Keep the normal watcher available if a profile is added.
++        if !self.with_snapshot(|s| s.profiles.iter().any(|p| p.le_audio && !p.hearing_aid)) {
++            return;
++        }
++        let mut pending = self.pending_le_watch.lock().unwrap_or_else(|e| e.into_inner());
++        let Some(weak) = pending.clone() else { return };
+         let spawned = std::thread::Builder::new().name("le-idle-watch".into()).spawn(move || {
+             std::thread::sleep(IDLE_LISTEN_INITIAL_WAIT);
+             loop {
+@@ -5450,6 +5555,8 @@ impl CoreState {
+         });
+         if let Err(e) = spawned {
+             tracing::warn!("idle: cannot spawn the LE Audio watch: {e}");
++        } else {
++            *pending = None;
+         }
+     }
+ 
+@@ -5851,15 +5958,25 @@ impl CoreState {
+     /// once, when the setting is on. A battery not reported yet is waited
+     /// for a moment (issue #86: the balloon came before it on some devices)
+     fn announce_connected(self: &Arc<Self>) {
++        if !self.connect_announce.load(Ordering::Acquire) {
++            return;
++        }
+         let (_, s) = self.snapshot();
+         if s.stream.state != StreamState::Streaming || s.stream.info.is_none() {
+             return;
+         }
+-        if !self.service.settings().notify_connected {
+-            self.connect_announce.store(false, Ordering::Release);
++        // The XM5 window follows live battery events. Consume this connection
++        // once, even in manual/off mode, without also queuing the old balloon.
++        if let Some(flyout) = self.flyout.get()
++            && crate::flyout::target(&s)
++        {
++            if self.connect_announce.swap(false, Ordering::AcqRel) {
++                flyout.connected(Instant::now());
++            }
+             return;
+         }
+-        if !self.connect_announce.load(Ordering::Acquire) {
++        if !self.service.settings().notify_connected {
++            self.connect_announce.store(false, Ordering::Release);
+             return;
+         }
+         if s.stream.battery.is_none() && !s.stream.battery_refused && self.wait_for_battery() {
+@@ -6051,6 +6168,21 @@ impl CoreState {
                  .unwrap_or_else(|_| Err(err("internal", "error.btstack_crash_stream")))
          };
          match method {
@@ -1255,10 +1782,21 @@ index ad9e8bfacf7311f69ccbb8941c457adba2038904..e61f0bc7ec579aeba3b733fea6efacd5
 +            Method::AerisTone { action, data } => {
 +                blocking(Box::new(move |_| crate::tuning::request(&action, &data))).await
 +            }
++            Method::AerisFlyout { action, mode, media } => {
++                blocking(Box::new(move |state| {
++                    let flyout = state.flyout.get().ok_or_else(|| err("flyout.unavailable", "error.settings_save"))?;
++                    let result = flyout.request(&action, mode.as_deref(), media)?;
++                    if action == "set" {
++                        state.update_tray();
++                    }
++                    Ok(result)
++                }))
++                .await
++            }
              Method::StateSnapshot => {
                  // A window that opens after a crash (of itself, or of the
                  // core while it was closed) finds the report
-@@ -6739,7 +6806,8 @@ impl CoreState {
+@@ -6739,7 +6871,8 @@ impl CoreState {
              Method::SettingsSet { settings } => {
                  blocking(Box::new(move |me| {
                      let base = me.service.settings();
@@ -1268,7 +1806,7 @@ index ad9e8bfacf7311f69ccbb8941c457adba2038904..e61f0bc7ec579aeba3b733fea6efacd5
                      if autostart_changed(&base, &merged) {
                          apply_autostart(merged.start_with_windows, merged.start_minimized).map_err(|e| {
                              tracing::warn!("start with Windows: {e}");
-@@ -6755,8 +6823,9 @@ impl CoreState {
+@@ -6755,8 +6888,9 @@ impl CoreState {
                      let developer_toggled = base.debug_mode != merged.debug_mode;
                      let measure_toggled = base.measurements() != merged.measurements();
                      let tws_off = base.tws_mixer() && !merged.tws_mixer();
@@ -1280,7 +1818,7 @@ index ad9e8bfacf7311f69ccbb8941c457adba2038904..e61f0bc7ec579aeba3b733fea6efacd5
                      // A device's equalizers switched off or on: the stream's
                      // as it should be now
                      let eq_toggled = base.device_modes.iter().filter(|(_, m)| m.eq_off).map(|(a, _)| a).ne(merged
-@@ -6768,7 +6837,18 @@ impl CoreState {
+@@ -6768,7 +6902,18 @@ impl CoreState {
                          // Merged again into the settings as they are now:
                          // another change may have been saved since `base`
                          let _tx = me.service.settings_tx();
@@ -1300,7 +1838,7 @@ index ad9e8bfacf7311f69ccbb8941c457adba2038904..e61f0bc7ec579aeba3b733fea6efacd5
                          me.save_settings(merged)?;
                      }
                      if chip {
-@@ -6833,10 +6913,8 @@ impl CoreState {
+@@ -6833,10 +6978,8 @@ impl CoreState {
                          }
                      }
                      // Auto-select on / off: a profile in use whose codec it
@@ -1313,7 +1851,7 @@ index ad9e8bfacf7311f69ccbb8941c457adba2038904..e61f0bc7ec579aeba3b733fea6efacd5
                          let (_, s) = me.snapshot();
                          let list = profiles::load(&me.config_dir());
                          let in_use = s.stream.profile.as_deref().and_then(|n| list.iter().find(|p| p.name == n));
-@@ -6860,7 +6938,8 @@ impl CoreState {
+@@ -6860,7 +7003,8 @@ impl CoreState {
                          };
                          let restart = |p: &&CoreProfile| {
                              (auto_toggled && (auto_changes(p) || mic_changes(p)))
@@ -1323,7 +1861,70 @@ index ad9e8bfacf7311f69ccbb8941c457adba2038904..e61f0bc7ec579aeba3b733fea6efacd5
                          };
                          // Auto-select turned on after the codec stopped the
                          // stream: the device connects again with Auto's
-@@ -8413,6 +8492,16 @@ mod tests {
+@@ -8258,6 +8402,62 @@ mod tests {
+         assert!(connected_balloon("en", Some("WH"), &StreamStatus::default()).is_none());
+     }
+ 
++    #[test]
++    fn aeris_flyout_only_announces_the_saved_classic_stream_after_negotiation() {
++        let dir = std::env::temp_dir().join(format!("aeris-flyout-event-{}", std::process::id()));
++        std::fs::create_dir(&dir).unwrap();
++        let state = state_in(&dir);
++        let shown = Arc::new(AtomicUsize::new(0));
++        let sink = shown.clone();
++        let flyout = crate::flyout::Flyout::new(dir.clone(), move || {
++            sink.fetch_add(1, Ordering::Relaxed);
++        });
++        assert!(state.flyout.set(flyout).is_ok());
++        let mut snapshot = state.snapshot().1;
++        snapshot.stream = streaming_with("LDAC", 990, 96000, 24, true, None);
++        assert!(!crate::flyout::target(&snapshot));
++        snapshot.stream.profile = Some("WH-1000XM5".into());
++        assert!(!crate::flyout::target(&snapshot));
++        let mut profile = test_ipc_profile();
++        profile.name = "WH-1000XM5".into();
++        profile.le_audio = true;
++        snapshot.profiles = vec![profile];
++        assert!(!crate::flyout::target(&snapshot));
++        snapshot.profiles[0].le_audio = false;
++        snapshot.stream.broadcast = Some("test".into());
++        assert!(!crate::flyout::target(&snapshot));
++        snapshot.stream.broadcast = None;
++        assert!(crate::flyout::target(&snapshot));
++        state.snapshot.lock().unwrap().1.profiles = snapshot.profiles;
++        *state.starting_profile.lock().unwrap() = snapshot.stream.profile;
++
++        let event = |st| state.on_service_event(ServiceEvent::State(st, bluecaster_core::Msg::new("status.ready")));
++        let info = || {
++            state.snapshot.lock().unwrap().1.stream.info = snapshot.stream.info.clone();
++            state.announce_connected();
++        };
++        // A codec restart is quiet, including info arriving before Streaming.
++        state.quiet_connect.store(true, Ordering::Release);
++        event(CoreStreamState::Connecting);
++        info();
++        event(CoreStreamState::Streaming);
++        assert_eq!(shown.load(Ordering::Relaxed), 0);
++        event(CoreStreamState::Idle);
++        event(CoreStreamState::Connecting);
++        event(CoreStreamState::Streaming);
++        assert_eq!(shown.load(Ordering::Relaxed), 0);
++        info();
++        assert_eq!(shown.load(Ordering::Relaxed), 1);
++        assert!(!state.connect_announce.load(Ordering::Acquire));
++        assert!(state.battery_deadline.lock().unwrap().is_none());
++        info();
++        event(CoreStreamState::Reconnecting);
++        event(CoreStreamState::Streaming);
++        assert_eq!(shown.load(Ordering::Relaxed), 1);
++        drop(state);
++        std::fs::remove_dir_all(&dir).unwrap();
++    }
++
+     #[test]
+     fn a_connection_is_announced_once_with_its_negotiated_codec() {
+         let dir = std::env::temp_dir().join(format!("bluecaster-state-announce-{}", std::process::id()));
+@@ -8413,6 +8613,16 @@ mod tests {
          assert_eq!(shown.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["c", "a", "b"]);
      }
  
@@ -1340,7 +1941,84 @@ index ad9e8bfacf7311f69ccbb8941c457adba2038904..e61f0bc7ec579aeba3b733fea6efacd5
      #[test]
      fn saving_the_profile_in_use_restarts_it() {
          let status = |state, profile: Option<&str>| StreamStatus {
-@@ -10034,6 +10123,90 @@ mod tests {
+@@ -9513,6 +9723,76 @@ mod tests {
+         assert_eq!(live_info(&ldac, live).map(|i| (i.bitrate_kbps, i.details)), Some((249, None)));
+     }
+ 
++    #[tokio::test]
++    async fn aeris_sampler_waits_for_work_and_restarts() {
++        use std::sync::atomic::AtomicUsize;
++        use tokio::time::{sleep, timeout};
++        let dir = std::env::temp_dir().join(format!("aeris-sampler-{}-{}", std::process::id(), unix_ms()));
++        std::fs::create_dir(&dir).unwrap();
++        let (tx, _rx) = std::sync::mpsc::channel();
++        let options = bluecaster_core::ServiceOptions {
++            config_dir: dir.clone(),
++            hci_tcp: None,
++            capture: bt_host::HciCapture::new(),
++            afh: None,
++            usb: Default::default(),
++        };
++        let state =
++            CoreState::new(Arc::new(Service::new(options, tx)), Box::new(|_| {}), Box::new(|| {}), Box::new(|_| {}));
++        state.watch_le_returning();
++        assert!(state.pending_le_watch.lock().unwrap().is_some());
++        assert!(!state.sampling_needed());
++        let polls = Arc::new(AtomicUsize::new(0));
++        let count = polls.clone();
++        let mut task = Box::pin(crate::resident::sampler(state.clone()));
++        let worker = tokio::spawn(std::future::poll_fn(move |cx| {
++            count.fetch_add(1, Ordering::Relaxed);
++            task.as_mut().poll(cx)
++        }));
++        tokio::task::yield_now().await;
++        let start = polls.load(Ordering::Relaxed);
++        sleep(Duration::from_millis(1100)).await;
++        assert_eq!(start, 1);
++        assert_eq!(polls.load(Ordering::Relaxed), start);
++        assert!(state.rates().is_none());
++        let mut events = state.subscribe();
++        state.link_subscribers.store(1, Ordering::Release);
++        state.sampler_wake.notify_one();
++        timeout(Duration::from_secs(2), async {
++            while !matches!(&*events.recv().await.unwrap().1, Event::Link(_)) {}
++        }).await.unwrap();
++        state.link_subscribers.store(0, Ordering::Release);
++        sleep(Duration::from_millis(500)).await;
++        assert!(!state.sampling_needed());
++        state.publish(Event::Stream(StreamStatus { state: StreamState::Streaming, ..Default::default() }));
++        assert!(state.sampling_needed());
++        timeout(Duration::from_secs(4), async {
++            while state.rates().is_none() {
++                sleep(Duration::from_millis(50)).await;
++            }
++        }).await.unwrap();
++        state.publish(Event::Stream(StreamStatus::default()));
++        sleep(Duration::from_millis(500)).await;
++        assert!(state.rates().is_none());
++        let idle = polls.load(Ordering::Relaxed);
++        sleep(Duration::from_millis(1100)).await;
++        assert_eq!(polls.load(Ordering::Relaxed), idle);
++        state.receiver_subscribers.store(1, Ordering::Release);
++        assert!(state.sampling_needed());
++        state.receiver_subscribers.store(0, Ordering::Release);
++        state.publish(Event::Capture(Some(CaptureState { path: String::new(), bytes: 0, started_ms: 0 })));
++        assert!(state.sampling_needed());
++        state.publish(Event::Capture(None));
++        state.publish(Event::Verbose(Some(ipc::VerboseState { level: ipc::LogLevel::Debug, until_ms: u64::MAX })));
++        assert!(state.sampling_needed());
++        state.publish(Event::Verbose(None));
++        assert!(!state.sampling_needed());
++        worker.abort();
++        assert!(worker.await.unwrap_err().is_cancelled());
++        drop(state);
++        let _ = std::fs::remove_dir_all(&dir);
++    }
++
+     #[test]
+     fn live_codec_updates_only_a_streaming_snapshot() {
+         let dir = std::env::temp_dir().join(format!("bluecaster-state-live-{}", std::process::id()));
+@@ -10034,6 +10314,90 @@ mod tests {
          assert_eq!((r.quality, r.sample_rate, r.abr), (codec::Quality::High, Some(96000), true));
      }
  
@@ -1431,7 +2109,7 @@ index ad9e8bfacf7311f69ccbb8941c457adba2038904..e61f0bc7ec579aeba3b733fea6efacd5
      #[test]
      fn le_audio_profiles_and_settings_map_both_ways() {
          let core = CoreProfile {
-@@ -10937,6 +11110,13 @@ mod tests {
+@@ -10937,6 +11301,13 @@ mod tests {
          assert_eq!(find_classic_profile(&list, "Bose | SBC XQ", "00:11:22:33:44:55"), None);
      }
  
@@ -2078,6 +2756,308 @@ index c758f481ebc43d60f39d6e0c7103e5910efb8dc4..c9f640e0652796bb565ba416e8de02d7
  #[test]
  fn aptx_hd_with_a_byte_before_its_frames_decodes_as_without_it() {
      let format = stream_format(CodecKind::AptxHd, 0, 0, &[0xD7, 0, 0, 0, 0x24, 0, 0x12, 0, 0, 0, 0]).unwrap();
+diff --git a/app/src/crates/audio-capture/src/lib.rs b/app/src/crates/audio-capture/src/lib.rs
+index 8a816c56aade2a9f88fad948828c4ec387a2d297..0c876deca9bf6e1b47beae9f280414d78fd28f90 100644
+--- a/app/src/crates/audio-capture/src/lib.rs
++++ b/app/src/crates/audio-capture/src/lib.rs
+@@ -22,7 +22,7 @@ mod remote;
+ mod silence;
+ mod tone;
+ 
+-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
++use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
+ use std::sync::{Arc, OnceLock};
+ use std::thread::{self, JoinHandle};
+ 
+@@ -213,10 +213,18 @@ impl CaptureError {
+     }
+ }
+ 
++// A resume cannot cancel a pending reset. Even if the link returns before
++// WASAPI next wakes, its buffered audio belongs to the previous stream.
++const CAPTURING: u8 = 0;
++const PAUSED: u8 = 1;
++const RESTART: u8 = 2;
++
+ /// State shared between a capture thread and its [`Running`]
+ #[derive(Debug, Default)]
+ pub(crate) struct Shared {
+     stop: AtomicBool,
++    /// Only a local loopback of the default output can be parked.
++    loopback: Option<AtomicU8>,
+     ended: AtomicBool,
+     end_reason: OnceLock<EndReason>,
+     frames: AtomicU64,
+@@ -233,6 +241,23 @@ pub(crate) struct Shared {
+ }
+ 
+ impl Shared {
++    fn interrupted(&self) -> bool {
++        self.stop.load(Ordering::Acquire)
++            || self.loopback.as_ref().is_some_and(|state| state.load(Ordering::Acquire) != CAPTURING)
++    }
++
++    fn wait_for_restart(&self) -> bool {
++        let Some(state) = &self.loopback else { return false };
++        while !self.stop.load(Ordering::Acquire) {
++            if state.compare_exchange(RESTART, CAPTURING, Ordering::AcqRel, Ordering::Acquire).is_ok() {
++                return !self.stop.load(Ordering::Acquire);
++            }
++            // unpark retains a token if resume or drop wins the race.
++            thread::park();
++        }
++        false
++    }
++
+     fn end(&self, reason: EndReason) {
+         let _ = self.end_reason.set(reason);
+         self.ended.store(true, Ordering::Release);
+@@ -438,6 +463,20 @@ pub struct Running {
+ }
+ 
+ impl Running {
++    /// Pause a local default-output loopback while the only receiver is
++    /// away. The owner resumes it after preparing the new audio pipeline.
++    /// Both requests are asynchronous; WASAPI stays on its owning thread.
++    pub fn pause_system_loopback(&self, pause: bool) {
++        let Some(state) = &self.shared.loopback else { return };
++        if pause {
++            state.store(PAUSED, Ordering::Release);
++        } else if state.compare_exchange(PAUSED, RESTART, Ordering::AcqRel, Ordering::Acquire).is_ok()
++            && let Some(thread) = &self.thread
++        {
++            thread.thread().unpark();
++        }
++    }
++
+     /// Stop and join the capture thread
+     pub fn stop(self) {}
+ 
+@@ -498,7 +537,10 @@ impl Drop for Running {
+         self.shared.stop.store(true, Ordering::Release);
+         if let Some(t) = self.thread.take() {
+             let started = std::time::Instant::now();
+-            // The thread notices within one period (≤ 100 ms)
++            // A paused loopback has no timed wake of its own.
++            if self.shared.loopback.is_some() {
++                t.thread().unpark();
++            }
+             let _ = t.join();
+             tracing::debug!(
+                 "audio capture: thread joined in {} ms, ended {:?}",
+diff --git a/app/src/crates/audio-capture/src/loopback.rs b/app/src/crates/audio-capture/src/loopback.rs
+index 8e794f2dff0abe54a9934787d919cbe9b657281a..29886309a7cae28a410d9efa046c716155a61a5f 100644
+--- a/app/src/crates/audio-capture/src/loopback.rs
++++ b/app/src/crates/audio-capture/src/loopback.rs
+@@ -90,7 +90,10 @@ impl Opened {
+             options.fill_silence,
+             options.raw
+         );
+-        let shared = Arc::new(Shared::default());
++        let shared = Arc::new(Shared {
++            loopback: matches!(target, Target::Device(None)).then(Default::default),
++            ..Shared::default()
++        });
+         let (ready_tx, ready_rx) = mpsc::sync_channel(1);
+         let (cmd_tx, cmd_rx) = mpsc::channel();
+         let options = options.clone();
+@@ -196,7 +199,7 @@ fn thread_main(
+         return; // `open` gave up waiting
+     }
+     // Park until started; a closed channel means the Capture was dropped
+-    let Ok(Command::Start(sink, reply)) = commands.recv() else {
++    let Ok(Command::Start(mut sink, reply)) = commands.recv() else {
+         tracing::debug!("audio capture: closed without starting");
+         return;
+     };
+@@ -215,10 +218,13 @@ fn thread_main(
+         if stream.event.is_some() { "event" } else { "polling" },
+         stream.period.as_secs_f64() * 1000.0
+     );
+-    let reason = capture_loop(&stream, sink, &options, &shared);
+-    if let Err(e) = stream.client.stop_stream() {
+-        tracing::debug!("audio capture: stopping the stream failed: {e}");
+-    }
++    let reason = run_segments(
++        &shared,
++        || capture_loop(&stream, &mut *sink, &options, &shared),
++        || stream.client.stop_stream().map_err(end_reason),
++        || stream.client.reset_stream().map_err(end_reason),
++        || stream.client.start_stream().map_err(end_reason),
++    );
+     tracing::debug!(
+         "audio capture: totals: {} frames, {} silence frames ({} filled), {} discontinuities ({} frames lost)",
+         shared.frames.load(Ordering::Relaxed),
+@@ -459,14 +465,36 @@ fn wave_format(plan: &FormatPlan, mix: &WaveFormat) -> WaveFormat {
+     )
+ }
+ 
+-/// The capture loop (v1 capture_loop). Returns why the source ended, or
+-/// None when it was stopped.
+-fn capture_loop(
+-    stream: &Stream,
+-    mut sink: Box<dyn Sink>,
+-    options: &CaptureOptions,
++/// Each segment has a fresh clock, gap counter and silence fill. Stop and
++/// flush before parking so no data from the idle interval can be replayed.
++/// An invalidated client follows the same reopen path as an error reading it.
++fn run_segments(
+     shared: &Shared,
++    mut capture: impl FnMut() -> Option<EndReason>,
++    mut stop: impl FnMut() -> Result<(), EndReason>,
++    mut reset: impl FnMut() -> Result<(), EndReason>,
++    mut start: impl FnMut() -> Result<(), EndReason>,
+ ) -> Option<EndReason> {
++    loop {
++        let reason = capture();
++        let stopped = stop();
++        if reason.is_some() || shared.stop.load(Ordering::Acquire) {
++            return reason;
++        }
++        if let Err(e) = stopped.and_then(|()| reset()) {
++            return Some(e);
++        }
++        if !shared.wait_for_restart() {
++            return None;
++        }
++        if let Err(e) = start() {
++            return Some(e);
++        }
++    }
++}
++
++/// Returns why the source ended, or None when stopped or paused.
++fn capture_loop(stream: &Stream, sink: &mut dyn Sink, options: &CaptureOptions, shared: &Shared) -> Option<EndReason> {
+     let _mmcss = crate::register_mmcss();
+     let fmt = stream.format;
+     let frame_bytes = fmt.bytes_per_frame();
+@@ -514,11 +542,10 @@ fn capture_loop(
+             }
+             None => thread::sleep(POLL_INTERVAL),
+         }
+-        if shared.stop.load(Ordering::Acquire) {
+-            return None;
+-        }
+-
+         loop {
++            if shared.interrupted() {
++                return None;
++            }
+             let frames = match stream.capture.get_next_packet_size() {
+                 Ok(n) => n.unwrap_or(0) as usize,
+                 Err(e) => return Some(end_reason(e)),
+@@ -537,6 +564,10 @@ fn capture_loop(
+             if frames == 0 {
+                 break;
+             }
++            // A device-off request may have arrived inside the WASAPI read.
++            if shared.interrupted() {
++                return None;
++            }
+             let bytes = frames * frame_bytes;
+             let now = start.elapsed();
+             tracing::trace!(
+@@ -733,3 +764,100 @@ fn end_reason(e: wasapi::WasapiError) -> EndReason {
+         None => EndReason::Error(0),
+     }
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use crate::Running;
++    use std::cell::Cell;
++
++    // No audio endpoint or real capture. A pause starts with a pending
++    // packet; only a successful reset can discard it before restart.
++    fn fake_loopback() -> Running {
++        Running {
++            format: Format { sample_rate: 48_000, channels: 2, sample_format: crate::SampleFormat::F32 },
++            shared: Arc::new(Shared { loopback: Some(Default::default()), ..Shared::default() }),
++            thread: None,
++            remote: None,
++        }
++    }
++
++    #[test]
++    fn aeris_loopback_fast_return_cannot_skip_reset() {
++        let running = fake_loopback();
++        running.pause_system_loopback(true);
++        running.pause_system_loopback(false);
++        let buffered = Cell::new(true);
++        let reason = run_segments(
++            &running.shared,
++            || {
++                if running.shared.interrupted() {
++                    assert!(buffered.get());
++                } else {
++                    assert!(!buffered.get());
++                    running.shared.stop.store(true, Ordering::Release);
++                }
++                None
++            },
++            || Ok(()),
++            || {
++                buffered.set(false);
++                Ok(())
++            },
++            || {
++                assert!(!buffered.get());
++                Ok(())
++            },
++        );
++        assert_eq!(reason, None);
++        assert!(!buffered.get());
++    }
++
++    #[test]
++    fn aeris_loopback_park_resume_and_drop_while_parked() {
++        let mut running = fake_loopback();
++        let shared = running.shared.clone();
++        let (tx, rx) = mpsc::channel();
++        running.pause_system_loopback(true);
++        running.thread = Some(thread::spawn(move || {
++            let reason = run_segments(
++                &shared,
++                || {
++                    assert!(shared.interrupted());
++                    None
++                },
++                || Ok(()),
++                || {
++                    tx.send("reset").unwrap();
++                    Ok(())
++                },
++                || {
++                    tx.send("start").unwrap();
++                    shared.loopback.as_ref().unwrap().store(crate::PAUSED, Ordering::Release);
++                    Ok(())
++                },
++            );
++            tx.send(if reason.is_none() { "done" } else { "error" }).unwrap();
++        }));
++        let next = || rx.recv_timeout(Duration::from_secs(2)).unwrap();
++        assert_eq!(next(), "reset");
++        running.pause_system_loopback(false);
++        assert_eq!(next(), "start");
++        assert_eq!(next(), "reset");
++        let closer = thread::spawn(move || drop(running));
++        assert_eq!(next(), "done");
++        closer.join().unwrap();
++    }
++
++    #[test]
++    fn aeris_loopback_invalidated_on_reset_or_restart_can_reopen() {
++        for failed_step in 0..3 {
++            let running = fake_loopback();
++            running.pause_system_loopback(true);
++            running.pause_system_loopback(false);
++            let step = |i| if i == failed_step { Err(EndReason::DeviceInvalidated) } else { Ok(()) };
++            let reason = run_segments(&running.shared, || None, || step(0), || step(1), || step(2));
++            assert_eq!(reason, Some(EndReason::DeviceInvalidated));
++        }
++    }
++}
 diff --git a/app/src/crates/bt-host/src/l2cap_configs.rs b/app/src/crates/bt-host/src/l2cap_configs.rs
 index 27b3addd3b2300dcc519a5e3af48ddc5d697807d..c346b066764a352950137dac2586d98cb7ebe920 100644
 --- a/app/src/crates/bt-host/src/l2cap_configs.rs
@@ -2498,7 +3478,7 @@ index 17babb16b3320022406626378ae40e6e51f39cf2..e637336125d928951cd720e982093073
      if HANDLE.get() != settings {
          tracing::debug!(
 diff --git a/app/src/crates/core/src/mute_output.rs b/app/src/crates/core/src/mute_output.rs
-index b2049847587dfead50b9271657b7dc117714c11b..bd3fc1613b709cab4d27644ddefc984ac9263a02 100644
+index b2049847587dfead50b9271657b7dc117714c11b..ca78292a437d6d73e012e91e94534863ee2040bf 100644
 --- a/app/src/crates/core/src/mute_output.rs
 +++ b/app/src/crates/core/src/mute_output.rs
 @@ -3,8 +3,10 @@
@@ -2514,7 +3494,72 @@ index b2049847587dfead50b9271657b7dc117714c11b..bd3fc1613b709cab4d27644ddefc984a
  //!
  //! Windows' mute key (or the mute in its volume flyout) unmutes that device,
  //! and the PC would play (issue #86). An unmute of the device this session
-@@ -188,39 +190,61 @@ fn unmute_device<P: EndpointProvider>(provider: &P, id: &str) {
+@@ -117,24 +119,46 @@ struct KeyWatch {
+ 
+ impl KeyWatch {
+     fn start(ours: Ours) -> Option<KeyWatch> {
++        Self::start_with(ours, |watched, open| {
++            let Some(id) = watched.device.as_deref() else {
++                *open = None;
++                return;
++            };
++            if open.as_ref().map(audio_capture::EndpointVolume::device_id) != Some(id) {
++                *open = audio_capture::EndpointVolume::open(Some(id)).ok();
++            }
++            if let Some(e) = open.as_ref() {
++                key_pressed(e, watched, &KEY_SILENCE);
++            }
++        })
++    }
++
++    fn start_with(
++        ours: Ours,
++        mut inspect: impl FnMut(&mut Watched, &mut Option<audio_capture::EndpointVolume>) + Send + 'static,
++    ) -> Option<KeyWatch> {
+         let stop = Arc::new(AtomicBool::new(false));
+         let flag = stop.clone();
+         let thread = std::thread::Builder::new()
+             .name("mute-key".into())
+             .spawn(move || {
+-                let mut open: Option<audio_capture::EndpointVolume> = None;
++                let mut open = None;
+                 while !flag.load(Ordering::Acquire) {
+-                    std::thread::sleep(KEY_WATCH);
+-                    let mut watched = lock(&ours);
+-                    let Some(id) = watched.device.clone() else {
+-                        open = None;
+-                        continue;
++                    let active = {
++                        let mut watched = lock(&ours);
++                        inspect(&mut watched, &mut open);
++                        watched.device.is_some()
+                     };
+-                    if open.as_ref().map(audio_capture::EndpointVolume::device_id) != Some(id.as_str()) {
+-                        open = audio_capture::EndpointVolume::open(Some(&id)).ok();
++                    // The device can only change after this lock is released.
++                    // A concurrent unpark then leaves a token for park. Recheck
++                    // stop after endpoint work in case it consumed that token.
++                    if flag.load(Ordering::Acquire) {
++                        break;
+                     }
+-                    if let Some(e) = &open {
+-                        key_pressed(e, &mut watched, &KEY_SILENCE);
++                    if active {
++                        std::thread::park_timeout(KEY_WATCH);
++                    } else {
++                        std::thread::park();
+                     }
+                 }
+             })
+@@ -148,6 +172,7 @@ impl Drop for KeyWatch {
+     fn drop(&mut self) {
+         self.stop.store(true, Ordering::Release);
+         if let Some(t) = self.thread.take() {
++            t.thread().unpark();
+             let _ = t.join();
+         }
+     }
+@@ -188,39 +213,61 @@ fn unmute_device<P: EndpointProvider>(provider: &P, id: &str) {
      }
  }
  
@@ -2587,7 +3632,7 @@ index b2049847587dfead50b9271657b7dc117714c11b..bd3fc1613b709cab4d27644ddefc984a
      failed: Option<String>,
      handover: &'static Mutex<MuteHandover>,
      /// The device this session muted, shared with the watcher
-@@ -237,6 +261,8 @@ impl OutputMute<WindowsEndpoints> {
+@@ -237,6 +284,8 @@ impl OutputMute<WindowsEndpoints> {
              static REPORTED: std::sync::Once = std::sync::Once::new();
              REPORTED.call_once(|| session_host::volume::on_mute_key(|changed| key_taken(&KEY_SILENCE, changed)));
          } else {
@@ -2596,7 +3641,7 @@ index b2049847587dfead50b9271657b7dc117714c11b..bd3fc1613b709cab4d27644ddefc984a
              m.watch = KeyWatch::start(m.ours.clone());
          }
          m
-@@ -255,6 +281,7 @@ impl<P: EndpointProvider> OutputMute<P> {
+@@ -255,6 +304,7 @@ impl<P: EndpointProvider> OutputMute<P> {
          silence.store(false, Ordering::Release);
          OutputMute {
              provider,
@@ -2604,7 +3649,7 @@ index b2049847587dfead50b9271657b7dc117714c11b..bd3fc1613b709cab4d27644ddefc984a
              attached: None,
              inherited,
              failed: None,
-@@ -265,8 +292,8 @@ impl<P: EndpointProvider> OutputMute<P> {
+@@ -265,8 +315,8 @@ impl<P: EndpointProvider> OutputMute<P> {
          }
      }
  
@@ -2615,7 +3660,7 @@ index b2049847587dfead50b9271657b7dc117714c11b..bd3fc1613b709cab4d27644ddefc984a
      pub fn tick(&mut self, enabled: bool) {
          if !enabled {
              self.release();
-@@ -293,14 +320,25 @@ impl<P: EndpointProvider> OutputMute<P> {
+@@ -293,32 +343,102 @@ impl<P: EndpointProvider> OutputMute<P> {
                  return;
              }
          };
@@ -2641,9 +3686,10 @@ index b2049847587dfead50b9271657b7dc117714c11b..bd3fc1613b709cab4d27644ddefc984a
          };
 +        self.failed = None;
          if ours {
-             *lock(&self.ours) = Watched { device: Some(id), volume: endpoint.volume() };
+-            *lock(&self.ours) = Watched { device: Some(id), volume: endpoint.volume() };
++            self.set_watched(Watched { device: Some(id), volume: endpoint.volume() });
          }
-@@ -308,6 +346,44 @@ impl<P: EndpointProvider> OutputMute<P> {
+         self.attached = Some(Attached { endpoint, ours });
          self.release_inherited();
      }
  
@@ -2688,8 +3734,25 @@ index b2049847587dfead50b9271657b7dc117714c11b..bd3fc1613b709cab4d27644ddefc984a
      fn release(&mut self) {
          self.release_attached();
          self.release_inherited();
-@@ -318,7 +394,15 @@ impl<P: EndpointProvider> OutputMute<P> {
-         *lock(&self.ours) = Watched::default();
+     }
+ 
++    fn set_watched(&self, next: Watched) {
++        let changed = {
++            let mut watched = lock(&self.ours);
++            let changed = watched.device != next.device;
++            *watched = next;
++            changed
++        };
++        // Repeated disabled ticks leave an idle watcher asleep.
++        if changed && let Some(t) = self.watch.as_ref().and_then(|w| w.thread.as_ref()) {
++            t.thread().unpark();
++        }
++    }
++
+     fn release_attached(&mut self) {
+         // The watcher lets go first, so it does not take the unmute for the key
+-        *lock(&self.ours) = Watched::default();
++        self.set_watched(Watched::default());
          self.silence.store(false, Ordering::Release);
          if let Some(a) = self.attached.take().filter(|a| a.ours) {
 -            unmute(&a.endpoint);
@@ -2705,7 +3768,7 @@ index b2049847587dfead50b9271657b7dc117714c11b..bd3fc1613b709cab4d27644ddefc984a
          }
      }
  
-@@ -332,7 +416,9 @@ impl<P: EndpointProvider> OutputMute<P> {
+@@ -332,7 +452,9 @@ impl<P: EndpointProvider> OutputMute<P> {
  impl<P: EndpointProvider> Drop for OutputMute<P> {
      fn drop(&mut self) {
          self.watch = None;
@@ -2716,7 +3779,7 @@ index b2049847587dfead50b9271657b7dc117714c11b..bd3fc1613b709cab4d27644ddefc984a
              let mut h = lock(self.handover);
              if h.next {
                  let ours = self.attached.as_ref().filter(|a| a.ours).map(|a| a.endpoint.device_id().to_string());
-@@ -441,6 +527,156 @@ mod tests {
+@@ -441,6 +563,216 @@ mod tests {
          OutputMute::with_provider(FakeProvider(devices.clone()), h, Box::leak(Box::default()))
      }
  
@@ -2724,6 +3787,66 @@ index b2049847587dfead50b9271657b7dc117714c11b..bd3fc1613b709cab4d27644ddefc984a
 +        let mut m = session(devices, h);
 +        m.keep_muted = true;
 +        m
++    }
++
++    #[test]
++    fn aeris_mute_watcher_sleeps_until_bound_and_stops_while_idle() {
++        use std::sync::mpsc;
++        use std::time::Instant;
++
++        const LIMIT: Duration = Duration::from_secs(3);
++        let d = Devices::with(&["a", "b"]);
++        let mut m = kept_session(&d, handover());
++        // Exercise the real wait and notification path with no Windows audio calls.
++        let (tx, rx) = mpsc::channel();
++        m.watch = KeyWatch::start_with(m.ours.clone(), move |watched, _| {
++            tx.send(watched.device.clone()).unwrap();
++        });
++        assert_eq!(rx.recv_timeout(LIMIT), Ok(None));
++        let start = Instant::now();
++        for _ in 0..10 {
++            m.tick(false);
++            std::thread::sleep(KEY_WATCH * 2);
++        }
++        let idle = start.elapsed();
++        let empty = rx.try_iter().count();
++        // park may return spuriously, but there should be no periodic polling.
++        assert!(empty < 3, "{empty} inactive checks during {idle:?}");
++        let bound = Instant::now();
++        m.tick(true);
++        assert_eq!(rx.recv_timeout(LIMIT).unwrap().as_deref(), Some("a"));
++        let first = bound.elapsed();
++        assert_eq!(rx.recv_timeout(LIMIT).unwrap().as_deref(), Some("a"));
++        // A rapid release and rebind can coalesce into one wake. The latest
++        // binding must win and subsequent checks must continue.
++        for _ in 0..8 {
++            m.tick(false);
++            m.tick(true);
++        }
++        d.make_default("b");
++        m.tick(true);
++        let wait_for = |id: Option<&str>| {
++            let deadline = Instant::now() + LIMIT;
++            while rx.recv_timeout(deadline.saturating_duration_since(Instant::now())).unwrap().as_deref() != id {
++                assert!(Instant::now() < deadline);
++            }
++        };
++        wait_for(Some("b"));
++        wait_for(Some("b"));
++        m.tick(false);
++        wait_for(None);
++        assert!(d.muted("a") && d.muted("b"));
++        std::thread::sleep(KEY_WATCH * 2);
++        let watch = m.watch.take().unwrap();
++        let (done, closed) = mpsc::channel();
++        let stop = Instant::now();
++        let closer = std::thread::spawn(move || {
++            drop(watch);
++            done.send(()).unwrap();
++        });
++        closed.recv_timeout(LIMIT).unwrap();
++        closer.join().unwrap();
++        eprintln!("mute-key idle={idle:?} empty={empty} first={first:?} close={:?}", stop.elapsed());
 +    }
 +
 +    #[test]
@@ -3093,7 +4216,7 @@ index f4b8dd36cfcc6f0fa1ac99843a5921ca5be7d43f..4ea391b0c7873b4c12397f954a74bc70
      fn sleep_marks_suspending_until_resume() {
          let p = PowerState::default();
 diff --git a/app/src/crates/core/src/stream.rs b/app/src/crates/core/src/stream.rs
-index b9316a98afd2f5178d075061ea9271cb252d5476..977bb74d0b4ea5ace0bf0f48720dee856509f31c 100644
+index b9316a98afd2f5178d075061ea9271cb252d5476..b4d4be1bac25121684b260a1e607940c98ea28ce 100644
 --- a/app/src/crates/core/src/stream.rs
 +++ b/app/src/crates/core/src/stream.rs
 @@ -169,14 +169,7 @@ impl StreamRequest {
@@ -3123,7 +4246,37 @@ index b9316a98afd2f5178d075061ea9271cb252d5476..977bb74d0b4ea5ace0bf0f48720dee85
      /// The output device a session of this source makes Windows' default
      pub fn default_switch(&self) -> Option<&str> {
          self.default_switch_device().map(|(id, _)| id)
-@@ -1924,6 +1921,13 @@ fn lists_codec_airpods_lack(remote: &RemoteCaps) -> bool {
+@@ -1397,6 +1394,12 @@ fn check_link(lost: bool, stalled: bool, stale: bool, suspending: bool) -> LinkC
+     }
+ }
+ 
++// Another output can still be using the same capture after the primary
++// receiver leaves. The local capture backend also checks its actual source.
++fn aeris_loopback_only(aeris: bool, name: &str, source: &SourceRequest, shared: bool) -> bool {
++    aeris && name == "WH-1000XM5" && *source == SourceRequest::SystemLoopback && !shared
++}
++
+ struct DeviceOffWait<'a> {
+     host: &'a mut Arc<BtHost>,
+     addr: &'a str,
+@@ -1406,12 +1409,16 @@ struct DeviceOffWait<'a> {
+     default_guard: &'a mut DefaultDeviceGuard,
+     switch_default_again: &'a mut bool,
+     output_mute: &'a mut OutputMute,
++    loopback: Option<&'a Running>,
+ }
+ 
+ /// Headphones turned off: release Windows audio guards, notify Idle
+ /// (`status.device_off`), and wait for them to reconnect to the PC.
+ fn wait_after_device_off(inner: &Arc<Inner>, device: [u8; 6], ctx: DeviceOffWait<'_>) -> bool {
+     tracing::info!("the headphones were turned off or disconnected themselves");
++    if let Some(capture) = ctx.loopback {
++        capture.pause_system_loopback(true);
++    }
+     inner.notify(StreamState::Idle, Msg::new("status.device_off"));
+     play_through_windows(ctx.default_guard, ctx.switch_default_again, ctx.output_mute);
+     if !wait_for_device(inner, ctx.host, device, ctx.addr, ctx.max_media_payload, ctx.fresh_stack, ctx.pipeline) {
+@@ -1924,6 +1931,13 @@ fn lists_codec_airpods_lack(remote: &RemoteCaps) -> bool {
      CodecKind::ALL.iter().any(|&k| !matches!(k, CodecKind::Sbc | CodecKind::SbcXq | CodecKind::Aac) && remote.has(k))
  }
  
@@ -3137,7 +4290,7 @@ index b9316a98afd2f5178d075061ea9271cb252d5476..977bb74d0b4ea5ace0bf0f48720dee85
  fn connect_error(f: Option<ConnectFailure>) -> Msg {
      Msg::new(match f {
          Some(ConnectFailure::Stalled) => "error.btstack_no_answer",
-@@ -2675,9 +2679,11 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
+@@ -2675,9 +2689,11 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
  
      // ---- connect ----
      inner.notify(StreamState::Connecting, Msg::new("status.connecting_device"));
@@ -3151,7 +4304,7 @@ index b9316a98afd2f5178d075061ea9271cb252d5476..977bb74d0b4ea5ace0bf0f48720dee85
              tracing::debug!("connect: retry {attempt}/{attempts} after {} ms", t.elapsed().as_millis());
              inner.notify(StreamState::Connecting, Msg::with("status.connecting_retry", &[&attempt, &attempts]));
          });
-@@ -2691,7 +2697,7 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
+@@ -2691,7 +2707,7 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
          }
          r
      };
@@ -3160,7 +4313,7 @@ index b9316a98afd2f5178d075061ea9271cb252d5476..977bb74d0b4ea5ace0bf0f48720dee85
      if result.is_err() && !stopped() && host.last_connect_failure() == Some(ConnectFailure::Stalled) {
          tracing::debug!("connect: the stack stalled, restarting it and connecting again");
          // Not the device: the stack it went through stopped working
-@@ -2704,11 +2710,15 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
+@@ -2704,11 +2720,15 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
              return inner.notify(StreamState::Idle, Msg::new("status.ready"));
          }
          inner.notify(StreamState::Connecting, Msg::new("status.connecting_device"));
@@ -3177,7 +4330,7 @@ index b9316a98afd2f5178d075061ea9271cb252d5476..977bb74d0b4ea5ace0bf0f48720dee85
          Err(f) => return inner.notify(StreamState::Error, rom_or(&host, connect_error(Some(f)))),
      };
      // However the session ends, the next one starts on a new stack
-@@ -2721,7 +2731,7 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
+@@ -2721,7 +2741,7 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
              }
          }
          inner.notify(StreamState::Connecting, Msg::new("status.connecting_device"));
@@ -3186,7 +4339,7 @@ index b9316a98afd2f5178d075061ea9271cb252d5476..977bb74d0b4ea5ace0bf0f48720dee85
      };
      let mut records = Records::NotAsked;
      // The vendor an earlier connection's Device ID (or vendor codec) gave:
-@@ -3248,7 +3258,7 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
+@@ -3248,7 +3268,7 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
          tracing::warn!("SBC XQ: the device refused its configuration ({failure:?}), connecting again for SBC");
          host.disconnect();
          inner.notify(StreamState::Connecting, Msg::new("status.connecting_device"));
@@ -3195,7 +4348,7 @@ index b9316a98afd2f5178d075061ea9271cb252d5476..977bb74d0b4ea5ace0bf0f48720dee85
              Ok(caps) => caps,
              Err(_) if stopped() => return inner.notify(StreamState::Idle, Msg::new("status.ready")),
              Err(f) => return inner.notify(StreamState::Error, rom_or(&host, connect_error(Some(f)))),
-@@ -3274,7 +3284,7 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
+@@ -3274,7 +3294,7 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
          tracing::warn!("aptX Adaptive: the device refused the source-timed configuration, connecting again");
          host.disconnect();
          inner.notify(StreamState::Connecting, Msg::new("status.connecting_device"));
@@ -3204,7 +4357,7 @@ index b9316a98afd2f5178d075061ea9271cb252d5476..977bb74d0b4ea5ace0bf0f48720dee85
              Ok(caps) => caps,
              Err(_) if stopped() => return inner.notify(StreamState::Idle, Msg::new("status.ready")),
              Err(f) => return inner.notify(StreamState::Error, rom_or(&host, connect_error(Some(f)))),
-@@ -3402,6 +3412,23 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
+@@ -3402,6 +3422,23 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
          };
      }
  
@@ -3228,7 +4381,7 @@ index b9316a98afd2f5178d075061ea9271cb252d5476..977bb74d0b4ea5ace0bf0f48720dee85
      tracing::debug!("stream: started {} ms after the request", session_start.elapsed().as_millis());
      // Asked for though not listed: taken as listed from now on (Home's list,
      // Auto) once it has played for a while, not on START
-@@ -3527,8 +3554,6 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
+@@ -3527,8 +3564,6 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
      // Headphone volume and a Windows volume act as one (volume_sync.rs)
      let mut volume_choice = crate::volume_sync::EndpointChoice::for_stream(&req.volume_sync, &source);
      let mut volume = volume_choice.clone().map(crate::volume_sync::VolumeSyncer::new);
@@ -3237,7 +4390,16 @@ index b9316a98afd2f5178d075061ea9271cb252d5476..977bb74d0b4ea5ace0bf0f48720dee85
  
      // A reconnect builds the configuration anew from what the device lists
      // then (v1 read its capabilities again)
-@@ -3625,7 +3650,16 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
+@@ -3594,7 +3629,7 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
+     // More headphones (developer mode): those added play beside this stream,
+     // each on its own connection, fed from this capture. Not set up unless
+     // its tool is on in developer mode or one was added (the command line).
+-    let _more_headphones = (inner.multi_output() || inner.multi_out.allowed())
++    let more_headphones = (inner.multi_output() || inner.multi_out.allowed())
+         .then(|| inner.multi_out.attach(host.clone(), &req, kind, format, mask, inner.event_sender()));
+     // What the status says of the hearing aid (None: to be said), and
+     // until when another status of this stream stays before it
+@@ -3625,7 +3660,16 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
          if let Some(k) = assumed_once.tick(inner.state() == StreamState::Streaming, Instant::now()) {
              inner.set_assumed(&addr, k, true);
          }
@@ -3255,7 +4417,7 @@ index b9316a98afd2f5178d075061ea9271cb252d5476..977bb74d0b4ea5ace0bf0f48720dee85
          inner.remember_volume(&addr, host.remote_volume());
  
          // Another source chosen: only the capture changes, the encoder (at
-@@ -3890,6 +3924,7 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
+@@ -3890,6 +3934,7 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
              }
              if let Some(timer) = idle.as_mut() {
                  let eligible = !headset.active()
@@ -3263,7 +4425,28 @@ index b9316a98afd2f5178d075061ea9271cb252d5476..977bb74d0b4ea5ace0bf0f48720dee85
                      && beside.is_none()
                      && !inner.multi_out.has_outputs()
                      && matches!(
-@@ -4103,6 +4138,12 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
+@@ -4001,6 +4046,12 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
+         // Headphones turned back on: connecting to them is no failure
+         let mut back_on = false;
+         let mut fresh_stack = false;
++        let shared = req.asha.is_some() || more_headphones.is_some() || headset.active();
++        let loopback = if aeris_loopback_only(live_mute, &req.device_name, &current_source, shared) {
++            active.running()
++        } else {
++            None
++        };
+         let mut restart_why = match check {
+             LinkCheck::Fine => continue,
+             LinkCheck::Reconnect if device_turned_off(inner, &host) => {
+@@ -4019,6 +4070,7 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
+                         default_guard: &mut default_guard,
+                         switch_default_again: &mut switch_default_again,
+                         output_mute: &mut output_mute,
++                        loopback,
+                     },
+                 ) {
+                     lost_for_good = true;
+@@ -4103,6 +4155,12 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
              // React to a stop (or a late device-off HCI disconnect) within the wait
              let until = Instant::now() + wait;
              while Instant::now() < until && !stopped() {
@@ -3276,7 +4459,15 @@ index b9316a98afd2f5178d075061ea9271cb252d5476..977bb74d0b4ea5ace0bf0f48720dee85
                  if should_wait_for_late_device_off(back_on, restart_why, host.lost_to_the_device()) {
                      break;
                  }
-@@ -4206,6 +4247,7 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
+@@ -4139,6 +4197,7 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
+                         default_guard: &mut default_guard,
+                         switch_default_again: &mut switch_default_again,
+                         output_mute: &mut output_mute,
++                        loopback,
+                     },
+                 ) {
+                     lost_for_good = true;
+@@ -4206,6 +4265,7 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
              // and configure in full
              let t = Instant::now();
              let result = if fresh_stack {
@@ -3284,7 +4475,7 @@ index b9316a98afd2f5178d075061ea9271cb252d5476..977bb74d0b4ea5ace0bf0f48720dee85
                  match host.connect(req.device) {
                      Ok(caps) => host.configure_and_start(caps, &config, &rebuild),
                      Err(f) => {
-@@ -4360,6 +4402,11 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
+@@ -4360,6 +4420,16 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
              default_guard = DefaultDeviceGuard::switch_to(id, name);
              switch_default_again = false;
          }
@@ -3293,13 +4484,30 @@ index b9316a98afd2f5178d075061ea9271cb252d5476..977bb74d0b4ea5ace0bf0f48720dee85
 +            lost_for_good = true;
 +            break;
 +        }
++        // The new pipeline is ready and the latest speaker policy verified.
++        // Never delay Bluetooth negotiation waiting for the capture thread.
++        if back_on && let Some(capture) = loopback {
++            capture.pause_system_loopback(false);
++        }
          headset.reconnected(inner);
          inner.notify(StreamState::Streaming, Msg::new("status.reconnected"));
          // The hearing aid's state after it
-@@ -4448,6 +4495,15 @@ mod tests {
+@@ -4448,6 +4518,27 @@ mod tests {
          assert!(!sbc_abr(&req("faststream", true), CodecKind::FastStream));
      }
  
++    #[test]
++    fn aeris_loopback_wait_excludes_shared_and_non_default_sources() {
++        let name = "WH-1000XM5";
++        let system = SourceRequest::SystemLoopback;
++        assert!(aeris_loopback_only(true, name, &system, false));
++        assert!(!aeris_loopback_only(false, name, &system, false));
++        assert!(!aeris_loopback_only(true, "other", &system, false));
++        assert!(!aeris_loopback_only(true, name, &system, true));
++        assert!(!aeris_loopback_only(true, name, &SourceRequest::TestTone, false));
++        assert!(!aeris_loopback_only(true, name, &SourceRequest::Application { exe: "app".into() }, false));
++    }
++
 +    #[test]
 +    fn aeris_single_page_requires_this_listener_and_device() {
 +        assert!(aeris_single_page("-aeris-preview", "WH-1000XM5", true));
@@ -3312,23 +4520,187 @@ index b9316a98afd2f5178d075061ea9271cb252d5476..977bb74d0b4ea5ace0bf0f48720dee85
      #[test]
      fn only_a_stopped_adapter_recovers_with_reconnecting_off() {
          assert!(needs_auto_reconnect(LinkCheck::Reconnect));
+diff --git a/app/src/crates/hci-transport/src/usb.rs b/app/src/crates/hci-transport/src/usb.rs
+index 3427ab41b71aec9916f9e8582cb9d43956887fc4..5068fc5d83dd1900afde87399da94d63d0f6e74c 100644
+--- a/app/src/crates/hci-transport/src/usb.rs
++++ b/app/src/crates/hci-transport/src/usb.rs
+@@ -120,7 +120,7 @@ const CLOSE_RESET_WAIT: Duration = Duration::from_millis(1000);
+ const EVENT_IN_MAX_ERRORS: u32 = 10;
+ /// Consecutive failed ACL reads before ACL delivery is given up
+ const ACL_IN_MAX_ERRORS: u32 = 10;
+-/// How often the I/O threads look at the stop flag
++/// Stop check for IN, SCO and in-flight ACL transfers. Idle OUT waits on its channel.
+ const POLL: Duration = Duration::from_millis(100);
+ /// Transfers kept in flight per IN pipe
+ const IN_TRANSFERS: usize = 3;
+@@ -1553,7 +1553,9 @@ impl HciBackend for UsbTransport {
+         }
+         opened.stop.store(true, Ordering::Release);
+         // The command writer finishes the command it has (bounded by its
+-        // timeout); the ACL writer cancels its transfers
++        // timeout); the ACL writer cancels its transfers. These are the
++        // only senders: dropping them wakes both idle receivers. An ACL
++        // writer waiting for a transfer still needs the explicit unpark.
+         drop(opened.command_tx);
+         drop(opened.acl_tx);
+         opened.acl_writer.unpark();
+@@ -1993,6 +1995,13 @@ impl Wake for ThreadWaker {
+     }
+ }
+ 
++/// The next OUT packet. When nothing is in flight, only a new packet
++/// or the channel closing can require work. A pending USB completion
++/// must still be serviced even if no new packet arrives.
++fn recv_out<T>(rx: &mpsc::Receiver<T>, pending: usize) -> Result<T, mpsc::TryRecvError> {
++    if pending == 0 { rx.recv().map_err(|_| mpsc::TryRecvError::Disconnected) } else { rx.try_recv() }
++}
++
+ /// Writes ACL / ISO packets in the order BTstack hands them over, up to
+ /// [`ACL_OUT_TRANSFERS`] at a time. BTstack already had them as sent
+ /// ([`UsbTransport::send`]). Writes have no timeout, as v1's: a controller
+@@ -2014,8 +2023,13 @@ fn acl_writer_loop(
+     let addr = ep.endpoint_address();
+     tracing::debug!("USB: ACL writer started (0x{addr:02x}, up to {ACL_OUT_TRANSFERS} in flight)");
+     while !stop.load(Ordering::Acquire) {
+-        while open && ep.pending() < ACL_OUT_TRANSFERS {
+-            match rx.try_recv() {
++        while open {
++            let pending = ep.pending();
++            if pending >= ACL_OUT_TRANSFERS {
++                break;
++            }
++            match recv_out(&rx, pending) {
++                Ok(_) if pending == 0 && stop.load(Ordering::Acquire) => break,
+                 Ok(buf) => {
+                     ep.submit(buf);
+                     submitted.push_back(Instant::now());
+@@ -2027,11 +2041,8 @@ fn acl_writer_loop(
+             }
+         }
+         if ep.pending() == 0 {
+-            if !open {
+-                break;
+-            }
+-            std::thread::park_timeout(POLL);
+-            continue;
++            // recv_out only returns without work on shutdown here.
++            break;
+         }
+         let Poll::Ready(c) = ep.poll_next_complete(&mut cx) else {
+             std::thread::park_timeout(POLL);
+@@ -2146,12 +2157,7 @@ fn writer_loop(
+     upstream: &Upstream,
+ ) {
+     tracing::debug!("USB: command writer started");
+-    loop {
+-        let (packet_type, packet) = match rx.recv_timeout(POLL) {
+-            Ok(p) => p,
+-            Err(mpsc::RecvTimeoutError::Timeout) if !stop.load(Ordering::Acquire) => continue,
+-            Err(_) => break,
+-        };
++    while let Ok((packet_type, packet)) = recv_out(&rx, 0) {
+         let (head, len, started) = (le16(&packet), packet.len(), Instant::now());
+         let result = write(packet_type, &packet);
+         in_flight.store(false, Ordering::Release);
+@@ -2200,6 +2206,81 @@ fn writer_loop(
+ mod tests {
+     use super::*;
+ 
++    #[test]
++    fn idle_out_wakes_for_packets_and_close() {
++        // No USB device: compare the two former waits and the common new
++        // wait in parallel. Count empty returns to the loop, not CPU time.
++        const LIMIT: Duration = Duration::from_secs(3);
++        use mpsc::TryRecvError::{Disconnected, Empty};
++        let workers = ["old-command", "old-acl", "channel"].map(|mode| {
++            let (tx, rx) = mpsc::channel::<u32>();
++            let (report, ack) = mpsc::channel();
++            let worker = std::thread::spawn(move || {
++                let mut empty = 0;
++                // A transfer in flight must never block waiting for a packet.
++                assert_eq!(recv_out(&rx, 1), Err(Empty));
++                report.send((0, 0)).unwrap();
++                loop {
++                    let next = match mode {
++                        "old-command" => rx.recv_timeout(POLL).map_err(|e| match e {
++                            mpsc::RecvTimeoutError::Disconnected => Disconnected,
++                            mpsc::RecvTimeoutError::Timeout => Empty,
++                        }),
++                        "old-acl" => match rx.try_recv() {
++                            Err(Empty) => {
++                                std::thread::park_timeout(POLL);
++                                rx.try_recv()
++                            }
++                            other => other,
++                        },
++                        _ => recv_out(&rx, 0),
++                    };
++                    match next {
++                        Ok(packet) => report.send((packet, empty)).unwrap(),
++                        Err(Empty) => empty += 1,
++                        Err(Disconnected) => break,
++                    }
++                }
++            });
++            (mode, tx, ack, worker)
++        });
++        for (_, _, ack, _) in &workers {
++            assert_eq!(ack.recv_timeout(LIMIT), Ok((0, 0)));
++        }
++        let start = Instant::now();
++        std::thread::sleep(POLL * 8);
++        for (mode, tx, ack, worker) in workers {
++            let idle = start.elapsed();
++            let sent = Instant::now();
++            tx.send(1).unwrap();
++            if mode != "old-command" {
++                worker.thread().unpark();
++            }
++            let (packet, empty) = ack.recv_timeout(LIMIT).unwrap();
++            let first = sent.elapsed();
++            assert_eq!(packet, 1);
++            if mode == "channel" {
++                assert_eq!(empty, 0);
++            }
++            // Drain a burst in order and release a blocked receiver on close.
++            for i in 2..=64 {
++                tx.send(i).unwrap();
++            }
++            worker.thread().unpark();
++            for i in 2..=64 {
++                assert_eq!(ack.recv_timeout(LIMIT).unwrap().0, i);
++            }
++            let closing = Instant::now();
++            drop(tx);
++            if mode == "old-acl" {
++                worker.thread().unpark();
++            }
++            assert_eq!(ack.recv_timeout(LIMIT), Err(mpsc::RecvTimeoutError::Disconnected));
++            worker.join().unwrap();
++            eprintln!("idle_out {mode} idle={idle:?} empty={empty} first={first:?} close={:?}", closing.elapsed());
++        }
++    }
++
+     #[test]
+     fn dropped_writes_free_their_slots() {
+         assert_eq!(completed_packets_event(&[]), None);
 diff --git a/app/src/crates/ipc/src/access.rs b/app/src/crates/ipc/src/access.rs
-index 1fa18c7a46382c3536e7e5833213f0f0c40f78da..eea669d506c560c43158608288628d935fc59edd 100644
+index 1fa18c7a46382c3536e7e5833213f0f0c40f78da..00a9b252075573e5bb3b074d89bedfc11e33cf50 100644
 --- a/app/src/crates/ipc/src/access.rs
 +++ b/app/src/crates/ipc/src/access.rs
 @@ -45,6 +45,7 @@ pub enum Access {
  pub fn access(m: &Method) -> Access {
      use Access::*;
      match m {
-+        Method::AerisTone { .. } | Method::AerisProfile => NotInService,
++        Method::AerisTone { .. } | Method::AerisProfile | Method::AerisFlyout { .. } => NotInService,
          Method::StateSnapshot
          | Method::StreamStart { .. }
          | Method::StreamStop
 diff --git a/app/src/crates/ipc/src/protocol.rs b/app/src/crates/ipc/src/protocol.rs
-index ad690df347ba22dd02151d99f9d6722ff2f3f2e6..7473c868652887015b103c573650fc11c1e92ac0 100644
+index ad690df347ba22dd02151d99f9d6722ff2f3f2e6..3b65814222a61e65b4afd16e1301188208c12b7c 100644
 --- a/app/src/crates/ipc/src/protocol.rs
 +++ b/app/src/crates/ipc/src/protocol.rs
-@@ -3402,6 +3402,12 @@ pub enum Method {
+@@ -3402,6 +3402,23 @@ pub enum Method {
      /// -> Snapshot
      #[serde(rename = "state.snapshot")]
      StateSnapshot,
@@ -3338,6 +4710,17 @@ index ad690df347ba22dd02151d99f9d6722ff2f3f2e6..7473c868652887015b103c573650fc11
 +    /// Desktop tuning. A bounded JSON document, independent of device profiles.
 +    #[serde(rename = "aeris.tone")]
 +    AerisTone { action: String, data: String },
++    /// Aeris resident instance only. get -> {mode, media}, set requires both fields.
++    #[serde(rename = "aeris.flyout")]
++    AerisFlyout {
++        action: String,
++        #[ts(optional = nullable)]
++        #[serde(default)]
++        mode: Option<String>,
++        #[ts(optional = nullable)]
++        #[serde(default)]
++        media: Option<bool>,
++    },
      /// Streams this profile (stopping one that runs)
      #[serde(rename = "stream.start")]
      StreamStart { profile: String },

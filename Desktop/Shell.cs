@@ -18,7 +18,7 @@ using System.Windows.Threading;
 
 namespace Aeris
 {
-    sealed class Shell : Window
+    sealed partial class Shell : Window
     {
         [DllImport("dwmapi.dll")]
         static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int length);
@@ -55,7 +55,7 @@ namespace Aeris
         static Stream Resource(string key) => Assembly.GetExecutingAssembly().GetManifestResourceStream(key);
         bool Active => last.Online && last.State == "streaming";
         bool Connecting => last.Online && (last.State == "connecting" || last.State == "reconnecting");
-        bool Settings => Get<Grid>("Prefs").IsVisible;
+        bool Settings => flyoutOpen || Get<Grid>("Prefs").IsVisible;
 
         public Shell(bool preview = false)
         {
@@ -115,6 +115,7 @@ namespace Aeris
             Btn("DeviceTab").Click += (_,__) => {ShowTone(false);Page(false);};
             Btn("Back").Click += (_,__) => Page(false);
             Btn("PairingBtn").Click += (_,__) => OpenPairing();
+            Btn("FlyoutPrefsBtn").Click += (_,__) => OpenFlyoutPage();
             foreach (var control in new[]{protect,guardSwitch})
             {
                 control.Checked += GuardChanged;
@@ -190,11 +191,12 @@ namespace Aeris
             bool drained=false, draining=false;
             Closing += async (_,e) => {
                 if(quitting && !allowClose){e.Cancel=true;return;}
-                if(studio==null || preview || drained || quitting)return;
+                if((studio==null && flyoutSave.IsCompleted) || preview || drained || quitting)return;
                 e.Cancel=true;
                 if(draining)return;
                 draining=true;Hide();
-                await studio.Drain();
+                await flyoutSave;
+                if(studio!=null)await studio.Drain();
                 await Dispatcher.Yield(DispatcherPriority.Background);
                 drained=true;Close();
             };
@@ -304,6 +306,8 @@ namespace Aeris
             if (quitting) return;
             var previous=last;
             last=state;
+            if(!preview && previous.OrbitStream==0 && state.OrbitStream!=0)OrbitHost.RestoreEdge(bridge);
+            if(flyoutOpen && previous.Online!=state.Online)ReadFlyoutSettings();
             if(toneTab && (previous.State!=state.State || previous.Online!=state.Online))studio.ConnectionChanged();
             if(SameLayout(previous,state))
             {
@@ -493,6 +497,7 @@ namespace Aeris
         internal void Page(bool prefs)
         {
             editingKey=false;
+            if(flyoutOpen)CloseFlyoutPage();
             var src=Get<Grid>(prefs?"Home":"Prefs");
             var dst=Get<Grid>(prefs?"Prefs":"Home");
             src.Visibility=Visibility.Collapsed;
@@ -549,7 +554,7 @@ namespace Aeris
             if(!editingKey)
             {
                 if(toneTab && Keyboard.Modifiers==ModifierKeys.None && studio.AuditionKey(k,e.IsRepeat)){e.Handled=true;return;}
-                if(k==Key.Escape){e.Handled=true;if(toneTab){if(!studio.Back())ShowTone(false);}else if(Settings)Page(false);else Close();}
+                if(k==Key.Escape){e.Handled=true;if(toneTab){if(!studio.Back())ShowTone(false);}else if(flyoutOpen)BackFromFlyout();else if(Settings)Page(false);else Close();}
                 return;
             }
             e.Handled=true;
