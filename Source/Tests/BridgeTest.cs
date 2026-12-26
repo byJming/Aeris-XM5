@@ -1,5 +1,5 @@
-// Compile with Desktop/Bridge.cs and System.Web.Extensions.dll. Only an
-// isolated mock pipe is opened. No profile files or real core are required.
+// Isolated named pipe and disposable settings under .build only. No real
+// service, adapter, registry changes or driver installer are involved.
 using System;
 using System.Collections.Concurrent;
 using System.Diagnostics;
@@ -98,8 +98,205 @@ namespace Aeris
             throw new Exception("expected " + reason);
         }
 
+        static void CheckFirstRun()
+        {
+            var root = new DirectoryInfo(AppDomain.CurrentDomain.BaseDirectory);
+            Check(root.Name == ".build" && (root.Attributes & FileAttributes.ReparsePoint) == 0, "isolated build directory");
+            string data = Path.Combine(root.FullName, "mock-profile-" + Guid.NewGuid().ToString("N"));
+            Check(!Directory.Exists(data), "fresh fixture");
+            Directory.CreateDirectory(data);
+            string path = Path.Combine(data, "settings.json");
+            string marker = Path.Combine(data, "mock-entry.txt");
+            void Refuse(string reason)
+            {
+                try { EngineHost.CheckProfile(data); }
+                catch (InvalidOperationException ex) when (ex.Message.Contains(reason)) { return; }
+                throw new Exception("invalid profile accepted");
+            }
+            try
+            {
+                File.WriteAllText(marker, "placeholder");
+                Refuse("缺少设置");
+                Check(!File.Exists(path) && File.ReadAllText(marker) == "placeholder", "partial directory preserved");
+                File.Delete(marker);
+                EngineHost.CheckProfile(data);
+                var defaults = (Json)JsonCodec.DeserializeObject(File.ReadAllText(path));
+                Check((int)defaults["schema_version"] == 10 && (string)defaults["le_mode"] == "classic", "classic defaults");
+                foreach (string key in new[] { "debug_mode", "volume_mixer", "output_mute" })
+                    Check((bool)defaults[key], "guard default " + key);
+                foreach (string key in new[] { "setup_done", "start_with_windows", "auto_codec", "volume_sync",
+                        "auto_reconnect", "connect_at_startup", "check_updates_on_startup" })
+                    Check(!(bool)defaults[key], "safe default " + key);
+                Check((string)defaults["away_reconnect_mode"] == "off", "no repeated out-of-range pages");
+                Check(!defaults.ContainsKey("adapter_id") && Directory.GetFiles(data).Length == 1, "no preselected device");
+                defaults["setup_done"] = true;
+                defaults["mock_extra"] = "preserved";
+                string saved = JsonCodec.Serialize(defaults);
+                File.WriteAllText(path, saved);
+                EngineHost.CheckProfile(data);
+                Check(File.ReadAllText(path) == saved, "existing settings preserved");
+                defaults["start_with_windows"] = true;
+                File.WriteAllText(path, JsonCodec.Serialize(defaults));
+                Refuse("登录启动");
+                defaults["start_with_windows"] = false;
+                defaults.Remove("output_mute");
+                File.WriteAllText(path, JsonCodec.Serialize(defaults));
+                Refuse("不完整");
+                File.WriteAllText(path, "{broken");
+                Refuse("无法读取");
+                Check(File.ReadAllText(path) == "{broken", "damaged settings preserved");
+            }
+            finally
+            {
+                File.Delete(marker);
+                File.Delete(path);
+                Directory.Delete(data);
+            }
+        }
+
+        static void CheckSetup()
+        {
+            const string radio = "MOCK-RADIO-A", other = "MOCK-RADIO-B";
+            const string target = "WH-1000XM5", address = "02:00:00:00:00:11";
+            object[] Devices(string driver, bool restart = false) => new object[] {
+                new { instance_id = "", driver = "winusb", windows_name = "No ID" },
+                new { instance_id = "MOCK-UNSUPPORTED", driver = "other", windows_name = "Unused" },
+                new { instance_id = radio, driver, windows_name = "Test radio A", restart_needed = restart },
+                new { instance_id = other, driver = "winusb", display_name = "Test radio B", restart_needed = true }
+            };
+            object Snapshot(string adapter = radio, string state = "idle", bool scanning = false,
+                            bool mixer = true, bool done = false, object[] profiles = null) => new {
+                stream = new { state }, scanning, profiles = profiles ?? Array.Empty<object>(),
+                settings = new { adapter_id = adapter, setup_done = done, developer_mode = true, volume_mixer = mixer,
+                    mute_output = true, auto_codec = !done, auto_reconnect = false, connect_at_startup = false,
+                    mock_extra = "preserved" }
+            };
+            Headset ReceiveSnapshot(object value)
+            {
+                Write(new { type = "snapshot", rev = 8, state = value });
+                return Next();
+            }
+            Bridge.Option Refresh(string driver)
+            {
+                var read = bridge.Adapters();
+                Request("adapter.list", Devices(driver));
+                var radios = read.GetAwaiter().GetResult();
+                Check(radios.Length == 2 && radios[0].Label.Contains("Test radio A") && !radios[0].Label.Contains(radio) &&
+                    radios[1].Label.Contains("Test radio B") && radios[1].Label.Contains("重新插拔"), "adapter filtering");
+                return radios[0];
+            }
+
+            Check(ReceiveSnapshot(Snapshot()).NeedsPairing, "blank setup needs pairing");
+            Check(ReceiveSnapshot(Snapshot(profiles: Profiles())).NeedsPairing, "unfinished pairing");
+            Check(ReceiveSnapshot(Snapshot(done:true, profiles:new object[] {
+                new { name = target, le_audio = true }, new { name = "Mock headphones", le_audio = false }
+            })).NeedsPairing, "classic XM5 required");
+            Check(!ReceiveSnapshot(Snapshot(done:true, profiles:Profiles())).NeedsPairing, "paired");
+            ReceiveSnapshot(State());
+
+            var initialRead = bridge.Adapters();
+            Request("adapter.list", Array.Empty<object>());
+            Check(initialRead.GetAwaiter().GetResult().Length == 0, "no adapter");
+            var withFirmware = new[] { new { instance_id = radio, driver = "winusb", firmware_present = false,
+                firmware_download = true, firmware_files = new[]{"mock_fw.bin","mock_config.bin"} } };
+            var firmwareList = bridge.Adapters();
+            Request("adapter.list", withFirmware);
+            var missing = firmwareList.GetAwaiter().GetResult()[0];
+            Check(missing.Firmware == "mock_fw.bin", "firmware must be requested separately");
+            var prepare = bridge.PrepareFirmware(missing);
+            Request("adapter.list", withFirmware);
+            Request("state.snapshot", Snapshot());
+            var firmwareParams = Request("adapter.download_firmware",new[] { new { instance_id = radio, firmware_present = true } });
+            Check((string)firmwareParams["file"] == "mock_fw.bin", "firmware for selected adapter");
+            prepare.GetAwaiter().GetResult();
+
+            var stale = Refresh("bluetooth");
+            var selected = Refresh("bluetooth");
+            Rejected(bridge.ConfigureDriver(stale, false), "刷新");
+            Rejected(bridge.Scan(selected), "刷新");
+            var operation = bridge.ConfigureDriver(selected, false);
+            Request("adapter.list", Devices("winusb"));
+            Rejected(operation, "已改变");
+            operation = bridge.ConfigureDriver(selected, false);
+            Request("adapter.list", Devices("bluetooth"));
+            Request("state.snapshot", Snapshot(state:"streaming"));
+            Rejected(operation, "断开");
+            operation = bridge.ConfigureDriver(selected, false);
+            Request("adapter.list", Devices("bluetooth"));
+            Request("state.snapshot", Snapshot());
+            var cancelled = Request("adapter.assign_winusb", fail:true, code:"adapter.uac_cancelled");
+            Check((string)cancelled["instance_id"] == radio, "driver request target");
+            Rejected(operation, "取消");
+            Rejected(bridge.ConfigureDriver(selected, false), "刷新");
+
+            void Driver(bool restore, bool restart)
+            {
+                string from = restore ? "winusb" : "bluetooth";
+                var change = bridge.ConfigureDriver(Refresh(from), restore);
+                Request("adapter.list", Devices(from));
+                Request("state.snapshot", Snapshot(state:"error"));
+                var request = Request(restore ? "adapter.restore_driver" : "adapter.assign_winusb",
+                    Devices(restore ? "bluetooth" : "winusb", restart));
+                Check((string)request["instance_id"] == radio, "only change selected radio");
+                if (restart) Rejected(change, "未就绪");
+                else change.GetAwaiter().GetResult();
+            }
+            Driver(false, true);
+            Driver(false, false);
+            Driver(true, false);
+
+            selected = Refresh("winusb");
+            var busy = bridge.Scan(selected);
+            Request("adapter.list", Devices("winusb"));
+            Request("state.snapshot", Snapshot(scanning:true));
+            Rejected(busy, "搜索");
+            var scan = bridge.Scan(selected);
+            Request("adapter.list", Devices("winusb"));
+            Request("state.snapshot", Snapshot(adapter:other));
+            var switched = (Json)Request("settings.set")["settings"];
+            Check((string)switched["adapter_id"] == radio && !(bool)switched["setup_done"] &&
+                (bool)switched["mute_output"] && (string)switched["mock_extra"] == "preserved", "switch only radio");
+            var query = Request("device.scan", new object[] {
+                new { name = "Mock headphones", address, rssi = -10 },
+                new { name = target, address, le_audio = true, rssi = -11 },
+                new { name = target, address = "invalid", rssi = -12 },
+                new { name = target, address },
+                new { name = target, address = "02:00:00:00:00:22", rssi = -82 },
+                new { name = " wh-1000xm5 ", address, rssi = -41 }
+            });
+            var found = scan.GetAwaiter().GetResult();
+            Check((int)query["seconds"] == 10 && found.Length == 2 && found[0].Id == address &&
+                found[0].Label.Contains("00:11") && !found[0].Label.Contains(address), "classic scan filter, sort and mask");
+
+            operation = bridge.Pair(found[0]);
+            Request("state.snapshot", Snapshot(adapter:other));
+            Rejected(operation, "过期");
+            operation = bridge.Pair(found[0]);
+            Request("state.snapshot", Snapshot(mixer:false));
+            Rejected(operation, "保护");
+            operation = bridge.Pair(found[0]);
+            Request("state.snapshot", Snapshot());
+            Request("aeris.profile", new { name = target, codec = "ldac", quality = "hq", abr = true, le_audio = false });
+            var save = Request("profile.save");
+            var profile = (Json)save["profile"];
+            Check((string)save["original_name"] == target && (string)profile["device_address"] == address &&
+                (string)profile["name"] == target && (string)profile["codec"] == "ldac" &&
+                (bool)profile["abr"] && !(bool)profile["le_audio"], "save selected classic profile");
+            var changed = (Json)Request("settings.set")["settings"];
+            Check((bool)changed["setup_done"] && !(bool)changed["auto_codec"] && (bool)changed["auto_reconnect"] &&
+                (bool)changed["connect_at_startup"] && (bool)changed["mute_output"] &&
+                (string)changed["mock_extra"] == "preserved", "commit first setup");
+            Check((string)Request("stream.start")["profile"] == target, "connect saved profile");
+            operation.GetAwaiter().GetResult();
+            operation = bridge.Pair(found[0]);
+            Request("state.snapshot", Snapshot(done:true));
+            Rejected(operation, "过期");
+            Console.WriteLine("Offline first-run, adapter, driver and pairing checks passed.");
+        }
+
         static void Run()
         {
+            CheckFirstRun();
             using (var other = new Bridge(Name, @"C:\nonexistent-mock\other.exe"))
             using (var pipe = new NamedPipeServerStream(Name))
             {
@@ -120,6 +317,7 @@ namespace Aeris
                 bridge.Start();
                 bridge.Start();
                 Handshake();
+                CheckSetup();
                 var follow=JsonCodec.Serialize(new {enabled=true,mode="auto",follow=true});
                 var saveTone=bridge.Tone("save",follow);
                 var update=Request("aeris.tone",new {config=new {enabled=true,mode="auto",follow=true},profile="bass",scene="music",detection="confirmed"});

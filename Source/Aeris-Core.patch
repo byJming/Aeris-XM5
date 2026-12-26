@@ -1,8 +1,22 @@
+diff --git a/app/src/core/Cargo.toml b/app/src/core/Cargo.toml
+index 4d69dc13874eeac215daff78e2ca6a5503e6b777..427136ef1330a51b16ae54aab2da44c4c0f15855 100644
+--- a/app/src/core/Cargo.toml
++++ b/app/src/core/Cargo.toml
+@@ -24,7 +24,8 @@ bt-host.workspace = true
+ le-audio.workspace = true
+ # cli.rs: -u (UsbSelector)
+ hci-transport.workspace = true
+-codec = { workspace = true, features = ["default"] }
++# Aeris ships without libopenaptx and FDK-AAC. Keep the independent adaptive encoder.
++codec = { workspace = true, features = ["ldac", "aptx-adaptive", "lhdcv5", "opus", "ssc", "lc3"] }
+ # cli.rs: --eq's points
+ dsp.workspace = true
+ ipc.workspace = true
 diff --git a/app/src/core/build.rs b/app/src/core/build.rs
-index 32e7617d954214c45beba0a3aa4596537641baf0..f08750d7b9896114471aef6502bd00c158f2b92d 100644
+index 32e7617d954214c45beba0a3aa4596537641baf0..026263f87ae5e6f0facb3cc456350ced35ff2c55 100644
 --- a/app/src/core/build.rs
 +++ b/app/src/core/build.rs
-@@ -18,7 +18,7 @@ fn main() {
+@@ -18,9 +18,9 @@ fn main() {
      }
      embed_resource::compile("resources/core.rc", embed_resource::NONE).manifest_required().unwrap();
      let rc = std::path::Path::new(&std::env::var("OUT_DIR").unwrap()).join("version.rc");
@@ -10,7 +24,19 @@ index 32e7617d954214c45beba0a3aa4596537641baf0..f08750d7b9896114471aef6502bd00c1
 +    std::fs::write(&rc, version_rc("bluecaster-core.exe", "Aeris")).unwrap();
      embed_resource::compile(&rc, embed_resource::NONE).manifest_optional().unwrap();
      println!("cargo:rerun-if-changed=resources/core.rc");
-     println!("cargo:rerun-if-changed=../../resources/app.ico");
+-    println!("cargo:rerun-if-changed=../../resources/app.ico");
++    println!("cargo:rerun-if-changed=../../resources/aeris.ico");
+     println!("cargo:rerun-if-changed=../../resources/version_rc.rs");
+ }
+diff --git a/app/src/core/resources/core.rc b/app/src/core/resources/core.rc
+index c51cab9492e0f05e3ff1628d69fe0542e2c7a558..498e56f083ac9dc44d1de1c5628e5e00b3caeaa4 100644
+--- a/app/src/core/resources/core.rc
++++ b/app/src/core/resources/core.rc
+@@ -1,3 +1,3 @@
+ // bluecaster-core.exe resources: v1's icon (tray and file) and manifest
+ 1 RT_MANIFEST "../../../../app/resources/app.manifest"
+-101 ICON "../../../../app/resources/app.ico"
++101 ICON "../../../../app/resources/aeris.ico"
 diff --git a/app/src/core/src/cli.rs b/app/src/core/src/cli.rs
 index b4540dcdbe2af7e79429ce0f1e06a40c8c2747c7..f148d00c77003ffac0801f721ed4a281bfe7d067 100644
 --- a/app/src/core/src/cli.rs
@@ -24,7 +50,7 @@ index b4540dcdbe2af7e79429ce0f1e06a40c8c2747c7..f148d00c77003ffac0801f721ed4a281
              // The loader's own log lines say it
              Ok(ServiceEvent::Loader(_)) => {}
 diff --git a/app/src/core/src/main.rs b/app/src/core/src/main.rs
-index b532fd58e168ec94c276fc1d12e5e9ce4d44e353..41ac24b8074d17f9fdcf6bca9770d7d8a429e6b0 100644
+index b532fd58e168ec94c276fc1d12e5e9ce4d44e353..d995cf887bb0209dc5f1a94f040139fdca0f459c 100644
 --- a/app/src/core/src/main.rs
 +++ b/app/src/core/src/main.rs
 @@ -30,6 +30,8 @@ mod resident;
@@ -36,8 +62,22 @@ index b532fd58e168ec94c276fc1d12e5e9ce4d44e353..41ac24b8074d17f9fdcf6bca9770d7d8
  mod server;
  mod service_host;
  mod service_setup;
+@@ -40,6 +42,13 @@ mod vb_cable;
+ mod zip;
+ 
+ fn main() {
++    // The portable shell selects an isolated data directory and prevents
++    // concurrent access. Never fall back to the user's BlueCaster profile.
++    if ipc::instance_suffix() != "-aeris-preview"
++        || !std::env::var_os("BLUECASTER_CONFIG_DIR").is_some_and(|d| std::path::Path::new(&d).is_absolute())
++    {
++        std::process::exit(2);
++    }
+     let args: Vec<String> = std::env::args().skip(1).collect();
+     // The keyboards and mice guard (win_sys::hid_guard), started by a core
+     // that passes their input to Windows: no logs, no settings, no window
 diff --git a/app/src/core/src/resident.rs b/app/src/core/src/resident.rs
-index 5a29675f335d6296b6824e74604a071c15b39c01..1574b7f1c72524146f7569200b7d761904966198 100644
+index 5a29675f335d6296b6824e74604a071c15b39c01..17dfdeaa9840f6cd1c05c23acbefd484a0a33ade 100644
 --- a/app/src/core/src/resident.rs
 +++ b/app/src/core/src/resident.rs
 @@ -17,7 +17,7 @@ use ipc::{
@@ -132,7 +172,7 @@ index 5a29675f335d6296b6824e74604a071c15b39c01..1574b7f1c72524146f7569200b7d7619
          }));
      }
 -    state.check_update_if_due();
-+    // The private build and its companion window are updated together.
++    // Aeris and its companion window are updated together.
 +    if !test_instance {
 +        state.check_update_if_due();
 +    }
@@ -1039,7 +1079,7 @@ index d662a5738aab4c23f9a2861cff2cacc6f95ac489..8482df60480e730dfe34438471568728
          .ok()
          .and_then(|v| v.get("method").and_then(|m| m.as_str()).map(str::to_owned))
 diff --git a/app/src/core/src/state.rs b/app/src/core/src/state.rs
-index ad9e8bfacf7311f69ccbb8941c457adba2038904..fd31d85c993e317f7eeaeb9d7b3aed5c09023260 100644
+index ad9e8bfacf7311f69ccbb8941c457adba2038904..e61f0bc7ec579aeba3b733fea6efacd5e690b4cd 100644
 --- a/app/src/core/src/state.rs
 +++ b/app/src/core/src/state.rs
 @@ -67,7 +67,7 @@ const MANUAL_STOP_GRACE: Duration = Duration::from_secs(15);
@@ -1073,11 +1113,36 @@ index ad9e8bfacf7311f69ccbb8941c457adba2038904..fd31d85c993e317f7eeaeb9d7b3aed5c
      tray: Box<dyn Fn(TrayView) + Send + Sync>,
      quit: Box<dyn Fn() + Send + Sync>,
      balloon: Box<dyn Fn(BalloonRequest) + Send + Sync>,
-@@ -975,6 +981,20 @@ fn shared_radio_status(r: &hci_transport::shared::SharedRadioStatus) -> SharedRa
+@@ -385,6 +391,24 @@ fn json<T: serde::Serialize>(v: &T) -> Value {
+     serde_json::to_value(v).unwrap_or(Value::Null)
+ }
+ 
++// First-run template only. The UI supplies the selected classic device, then
++// uses the normal profile.save and stream.start paths for pairing and playback.
++fn aeris_profile() -> Profile {
++    let base = CoreProfile {
++        name: "WH-1000XM5".into(),
++        device_name: "WH-1000XM5".into(),
++        codec: "ldac".into(),
++        quality: "hq".into(),
++        abr: true,
++        sample_rate: 48000,
++        bit_depth: 24,
++        volume_sync: "off".into(),
++        max_media_payload: Some(1005),
++        ..CoreProfile::default()
++    };
++    to_ipc_profile(&base, 1005)
++}
++
+ fn to_ipc_profile(p: &CoreProfile, legacy: u16) -> Profile {
+     Profile {
+         name: p.name.clone(),
+@@ -975,6 +999,20 @@ fn shared_radio_status(r: &hci_transport::shared::SharedRadioStatus) -> SharedRa
      }
  }
  
-+/// Preserve the private profile's legacy file fields across settings.set.
++/// Preserve the Aeris profile's legacy file fields across settings.set.
 +/// The v3.2 runtime and the IPC mode still report the modes actually supported.
 +fn merge_for_save(base: &CoreSettings, s: &Settings, instance_suffix: &str) -> CoreSettings {
 +    let mut merged = merge_settings(base, s);
@@ -1094,7 +1159,7 @@ index ad9e8bfacf7311f69ccbb8941c457adba2038904..fd31d85c993e317f7eeaeb9d7b3aed5c
  fn merge_settings(base: &CoreSettings, s: &Settings) -> CoreSettings {
      let mut c = base.clone();
      c.language = s.language.clone();
-@@ -2720,7 +2740,7 @@ fn tray_order(s: &Snapshot) -> Vec<&Profile> {
+@@ -2720,7 +2758,7 @@ fn tray_order(s: &Snapshot) -> Vec<&Profile> {
  
  /// The shortcut key "connect": the device last used (the active profile),
  /// else the tray menu's first
@@ -1103,7 +1168,7 @@ index ad9e8bfacf7311f69ccbb8941c457adba2038904..fd31d85c993e317f7eeaeb9d7b3aed5c
      let active = s.active_profile.as_ref().filter(|n| s.profiles.iter().any(|p| p.name == **n));
      active.cloned().or_else(|| tray_order(s).first().map(|p| p.name.clone()))
  }
-@@ -2782,6 +2802,12 @@ fn le_side_profile(list: &[CoreProfile], classic: &CoreProfile) -> CoreProfile {
+@@ -2782,6 +2820,12 @@ fn le_side_profile(list: &[CoreProfile], classic: &CoreProfile) -> CoreProfile {
      CoreProfile { name, le_audio: true, ..classic.clone() }
  }
  
@@ -1116,7 +1181,7 @@ index ad9e8bfacf7311f69ccbb8941c457adba2038904..fd31d85c993e317f7eeaeb9d7b3aed5c
  fn restart_after_save(stream: &StreamStatus, saved: &str) -> bool {
      matches!(stream.state, StreamState::Connecting | StreamState::Streaming | StreamState::Reconnecting)
          && stream.profile.as_deref() == Some(saved)
-@@ -3408,7 +3434,7 @@ impl CoreState {
+@@ -3408,7 +3452,7 @@ impl CoreState {
              default_input: new_default_input(),
              cables_came: Mutex::new(None),
              manual_disconnect: Mutex::new(None),
@@ -1125,7 +1190,7 @@ index ad9e8bfacf7311f69ccbb8941c457adba2038904..fd31d85c993e317f7eeaeb9d7b3aed5c
              tray,
              quit,
              balloon,
-@@ -3813,6 +3839,7 @@ impl CoreState {
+@@ -3813,6 +3857,7 @@ impl CoreState {
          let mut devices_changed = false;
          match e {
              ServiceEvent::State(state, m) => {
@@ -1133,7 +1198,7 @@ index ad9e8bfacf7311f69ccbb8941c457adba2038904..fd31d85c993e317f7eeaeb9d7b3aed5c
                  // The scan's LE Audio part runs while the state says so
                  // (Service::scan_devices; the next message ends it)
                  let le_scanning = m.key == LE_SCANNING_KEY;
-@@ -4084,6 +4111,11 @@ impl CoreState {
+@@ -4084,6 +4129,11 @@ impl CoreState {
                  self.start_device_profile(addr, false);
                  return;
              }
@@ -1145,7 +1210,7 @@ index ad9e8bfacf7311f69ccbb8941c457adba2038904..fd31d85c993e317f7eeaeb9d7b3aed5c
              // A paired classic device initiated a connection while idle
              ServiceEvent::DeviceBack(addr) => {
                  if s.settings.auto_reconnect
-@@ -5411,19 +5443,32 @@ impl CoreState {
+@@ -5411,19 +5461,32 @@ impl CoreState {
          std::thread::Builder::new()
              .name("idle-listen".into())
              .spawn(move || {
@@ -1182,17 +1247,18 @@ index ad9e8bfacf7311f69ccbb8941c457adba2038904..fd31d85c993e317f7eeaeb9d7b3aed5c
                  }
              })
              .expect("spawning the idle listen thread");
-@@ -6051,6 +6096,9 @@ impl CoreState {
+@@ -6051,6 +6114,10 @@ impl CoreState {
                  .unwrap_or_else(|_| Err(err("internal", "error.btstack_crash_stream")))
          };
          match method {
++            Method::AerisProfile => Ok(json(&aeris_profile())),
 +            Method::AerisTone { action, data } => {
 +                blocking(Box::new(move |_| crate::tuning::request(&action, &data))).await
 +            }
              Method::StateSnapshot => {
                  // A window that opens after a crash (of itself, or of the
                  // core while it was closed) finds the report
-@@ -6739,7 +6787,8 @@ impl CoreState {
+@@ -6739,7 +6806,8 @@ impl CoreState {
              Method::SettingsSet { settings } => {
                  blocking(Box::new(move |me| {
                      let base = me.service.settings();
@@ -1202,7 +1268,7 @@ index ad9e8bfacf7311f69ccbb8941c457adba2038904..fd31d85c993e317f7eeaeb9d7b3aed5c
                      if autostart_changed(&base, &merged) {
                          apply_autostart(merged.start_with_windows, merged.start_minimized).map_err(|e| {
                              tracing::warn!("start with Windows: {e}");
-@@ -6755,8 +6804,9 @@ impl CoreState {
+@@ -6755,8 +6823,9 @@ impl CoreState {
                      let developer_toggled = base.debug_mode != merged.debug_mode;
                      let measure_toggled = base.measurements() != merged.measurements();
                      let tws_off = base.tws_mixer() && !merged.tws_mixer();
@@ -1214,7 +1280,7 @@ index ad9e8bfacf7311f69ccbb8941c457adba2038904..fd31d85c993e317f7eeaeb9d7b3aed5c
                      // A device's equalizers switched off or on: the stream's
                      // as it should be now
                      let eq_toggled = base.device_modes.iter().filter(|(_, m)| m.eq_off).map(|(a, _)| a).ne(merged
-@@ -6768,7 +6818,18 @@ impl CoreState {
+@@ -6768,7 +6837,18 @@ impl CoreState {
                          // Merged again into the settings as they are now:
                          // another change may have been saved since `base`
                          let _tx = me.service.settings_tx();
@@ -1234,7 +1300,7 @@ index ad9e8bfacf7311f69ccbb8941c457adba2038904..fd31d85c993e317f7eeaeb9d7b3aed5c
                          me.save_settings(merged)?;
                      }
                      if chip {
-@@ -6833,10 +6894,8 @@ impl CoreState {
+@@ -6833,10 +6913,8 @@ impl CoreState {
                          }
                      }
                      // Auto-select on / off: a profile in use whose codec it
@@ -1247,7 +1313,7 @@ index ad9e8bfacf7311f69ccbb8941c457adba2038904..fd31d85c993e317f7eeaeb9d7b3aed5c
                          let (_, s) = me.snapshot();
                          let list = profiles::load(&me.config_dir());
                          let in_use = s.stream.profile.as_deref().and_then(|n| list.iter().find(|p| p.name == n));
-@@ -6860,7 +6919,8 @@ impl CoreState {
+@@ -6860,7 +6938,8 @@ impl CoreState {
                          };
                          let restart = |p: &&CoreProfile| {
                              (auto_toggled && (auto_changes(p) || mic_changes(p)))
@@ -1257,7 +1323,7 @@ index ad9e8bfacf7311f69ccbb8941c457adba2038904..fd31d85c993e317f7eeaeb9d7b3aed5c
                          };
                          // Auto-select turned on after the codec stopped the
                          // stream: the device connects again with Auto's
-@@ -8413,6 +8473,16 @@ mod tests {
+@@ -8413,6 +8492,16 @@ mod tests {
          assert_eq!(shown.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["c", "a", "b"]);
      }
  
@@ -1274,10 +1340,65 @@ index ad9e8bfacf7311f69ccbb8941c457adba2038904..fd31d85c993e317f7eeaeb9d7b3aed5c
      #[test]
      fn saving_the_profile_in_use_restarts_it() {
          let status = |state, profile: Option<&str>| StreamStatus {
-@@ -10034,6 +10104,35 @@ mod tests {
+@@ -10034,6 +10123,90 @@ mod tests {
          assert_eq!((r.quality, r.sample_rate, r.abr), (codec::Quality::High, Some(96000), true));
      }
  
++    #[test]
++    fn aeris_first_run_accepts_the_shells_setup_requests() {
++        let settings: CoreSettings = serde_json::from_value(serde_json::json!({
++            "schema_version": 10, "language": "zh-CN", "start_with_windows": false,
++            "setup_done": false, "check_updates_on_startup": false, "notify_connected": false,
++            "debug_mode": true, "volume_mixer": true, "output_mute": true, "volume_sync": false,
++            "auto_codec": false, "connect_at_startup": false, "auto_reconnect": false,
++            "le_mode": "classic", "le_audio_experimental": false, "afh": "auto",
++            "media_keys": true, "tray_click_opens_window": true, "dev_overrides": { "idle_suspend_secs": 0 },
++            "hotkeys": { "connect_toggle": "ctrl+alt+b" }
++        })).unwrap();
++        assert!(settings.mutes_output() && !settings.auto_codec && !settings.setup_done);
++        let mut updates = to_ipc_settings(&settings);
++        updates.adapter_id = "MOCK-RADIO-A".into();
++        updates.setup_done = true;
++        updates.connect_at_startup = true;
++        updates.auto_reconnect = true;
++        let merged = merge_for_save(&settings, &updates, "-aeris-preview");
++        assert!(merged.mutes_output() && merged.setup_done && merged.auto_reconnect && !merged.start_with_windows);
++        assert_eq!(merged.adapter_id, "MOCK-RADIO-A");
++        for body in [
++            serde_json::json!({"method":"adapter.list"}),
++            serde_json::json!({"method":"adapter.assign_winusb","params":{"instance_id":"MOCK-RADIO-A"}}),
++            serde_json::json!({"method":"adapter.restore_driver","params":{"instance_id":"MOCK-RADIO-A"}}),
++            serde_json::json!({"method":"adapter.download_firmware","params":{"file":"mock_fw.bin"}}),
++            serde_json::json!({"method":"settings.set","params":{"settings":updates}}),
++            serde_json::json!({"method":"device.scan","params":{"seconds":10}}),
++            serde_json::json!({"method":"aeris.profile"}),
++            serde_json::json!({"method":"profile.save","params":{"profile":aeris_profile(),"original_name":"WH-1000XM5"}}),
++            serde_json::json!({"method":"stream.start","params":{"profile":"WH-1000XM5"}}),
++        ] {
++            let mut request = body;
++            request["type"] = "request".into();
++            request["id"] = 1.into();
++            serde_json::from_value::<ipc::ClientMessage>(request).unwrap();
++        }
++    }
++
++    #[test]
++    fn aeris_first_pair_builds_a_classic_ldac_stream() {
++        let mut p = aeris_profile();
++        assert!(p.device_address.is_empty());
++        assert_eq!(p.capture_mode, "loopback");
++        assert_eq!(p.volume_sync, "off");
++        assert_eq!(p.headset_mic, "off");
++        assert!(!p.le_audio && p.abr && p.codec_fallback);
++        p.device_address = "02:00:00:00:00:01".into();
++        let saved = merge_profile(None, &p);
++        assert_eq!((saved.codec.as_str(), saved.quality.as_str()), ("ldac", "hq"));
++        assert_eq!((saved.sample_rate, saved.bit_depth, saved.max_media_payload), (48000, 24, Some(1005)));
++        let req = saved.to_request(679).unwrap();
++        assert!(req.abr);
++        assert_eq!(req.sample_rate, Some(48000));
++    }
++
 +    #[test]
 +    fn aeris_preserves_only_the_existing_classic_file_values() {
 +        let base = CoreSettings { le_mode: "classic".into(), le_audio_experimental: false, ..CoreSettings::default() };
@@ -1310,7 +1431,7 @@ index ad9e8bfacf7311f69ccbb8941c457adba2038904..fd31d85c993e317f7eeaeb9d7b3aed5c
      #[test]
      fn le_audio_profiles_and_settings_map_both_ways() {
          let core = CoreProfile {
-@@ -10937,6 +11036,13 @@ mod tests {
+@@ -10937,6 +11110,13 @@ mod tests {
          assert_eq!(find_classic_profile(&list, "Bose | SBC XQ", "00:11:22:33:44:55"), None);
      }
  
@@ -1811,6 +1932,152 @@ index 0000000000000000000000000000000000000000..47eecbe07f5864720c16177e820cc335
 +        assert_eq!(serde_json::from_str::<Config>(&written).unwrap().enabled,false);
 +    }
 +}
+diff --git a/app/src/crates/a2dp-sink/Cargo.toml b/app/src/crates/a2dp-sink/Cargo.toml
+index 0136d1ad18b5b763a13cfb9bf9c40d7cf917449d..cfcc44a66928975e146c1d3786d635989812130f 100644
+--- a/app/src/crates/a2dp-sink/Cargo.toml
++++ b/app/src/crates/a2dp-sink/Cargo.toml
+@@ -6,12 +6,17 @@ edition.workspace = true
+ license.workspace = true
+ publish.workspace = true
+ 
++[features]
++# Optional upstream decoders. Keep these out of the Aeris binary, including
++# builds in which the developer sink is never used.
++aac-aptx = ["dep:fdkaac-sys", "dep:openaptx-sys", "codec/aac", "codec/aptx"]
++
+ [dependencies]
+ # The Bluedroid SBC decoder (btstack-sys sbc_decoder)
+ btstack-sys.workspace = true
+-codec = { workspace = true, features = ["aac", "aptx", "opus", "ssc"] }
+-fdkaac-sys = { path = "../fdkaac-sys", features = ["decoder"] }
+-openaptx-sys = { path = "../openaptx-sys" }
++codec = { workspace = true, features = ["opus", "ssc"] }
++fdkaac-sys = { path = "../fdkaac-sys", optional = true, features = ["decoder"] }
++openaptx-sys = { path = "../openaptx-sys", optional = true }
+ opus-sys = { path = "../opus-sys" }
+ ssc-sys = { path = "../ssc-sys", features = ["decoder"] }
+ tracing.workspace = true
+diff --git a/app/src/crates/a2dp-sink/src/lib.rs b/app/src/crates/a2dp-sink/src/lib.rs
+index 5b4a4fd1d56a8b314a54fcf1bdcfdcdf3f7970d2..96dca217861eef41c1bd982508ef158010250464 100644
+--- a/app/src/crates/a2dp-sink/src/lib.rs
++++ b/app/src/crates/a2dp-sink/src/lib.rs
+@@ -2,6 +2,8 @@
+ //! another PC sends to BlueCaster, depacketized and decoded into
+ //! interleaved 16-bit stereo PCM.
+ //!
++//! AAC and legacy aptX require the optional `aac-aptx` feature.
++//!
+ //! Each codec's packets as Android, PipeWire and BlueCaster's own source
+ //! send them (tools/a2dp_decode reads the same):
+ //!
+@@ -43,7 +45,9 @@ pub struct DecodeStats {
+ 
+ enum Inner {
+     Sbc(btstack_sys::sbc_decoder::SbcDecoder),
++    #[cfg(feature = "aac-aptx")]
+     Aac(fdkaac_sys::Decoder),
++    #[cfg(feature = "aac-aptx")]
+     Aptx(openaptx_sys::AptxContext),
+     Opus(opus_sys::OpusDec),
+     Ssc(ssc_sys::SscDec),
+@@ -57,11 +61,13 @@ pub struct Decoder {
+     stats: DecodeStats,
+     /// Decoder output before it becomes stereo
+     pcm: Vec<i16>,
++    #[cfg(feature = "aac-aptx")]
+     aptx_out: Vec<u8>,
+ }
+ 
+ /// The largest Opus frame: 120 ms at 48 kHz
+ const OPUS_MAX_SAMPLES: usize = 5760;
++#[cfg(feature = "aac-aptx")]
+ /// AAC-LC: 1024 samples, up to 2 channels (a generous buffer for others)
+ const AAC_MAX_SAMPLES: usize = 8 * 2048;
+ 
+@@ -71,10 +77,12 @@ impl Decoder {
+             CodecKind::Sbc | CodecKind::SbcXq | CodecKind::FastStream => {
+                 Inner::Sbc(btstack_sys::sbc_decoder::SbcDecoder::new(u32::from(format.channels)))
+             }
++            #[cfg(feature = "aac-aptx")]
+             CodecKind::Aac => Inner::Aac(
+                 fdkaac_sys::Decoder::open(fdkaac_sys::ffi::TT_MP4_LATM_MCP1, 1)
+                     .ok_or("the AAC decoder did not open")?,
+             ),
++            #[cfg(feature = "aac-aptx")]
+             CodecKind::Aptx | CodecKind::AptxLl | CodecKind::AptxHd => Inner::Aptx(
+                 openaptx_sys::AptxContext::new(format.kind == CodecKind::AptxHd)
+                     .ok_or("the aptX decoder did not open")?,
+@@ -94,6 +102,7 @@ impl Decoder {
+             last_seq: None,
+             stats: DecodeStats::default(),
+             pcm: Vec::new(),
++            #[cfg(feature = "aac-aptx")]
+             aptx_out: Vec::new(),
+         })
+     }
+@@ -135,7 +144,9 @@ impl Decoder {
+         match self.format.kind {
+             CodecKind::Sbc | CodecKind::SbcXq => self.decode_sbc(payload, out),
+             CodecKind::FastStream => self.decode_faststream(payload, out),
++            #[cfg(feature = "aac-aptx")]
+             CodecKind::Aac => self.decode_aac(payload, out),
++            #[cfg(feature = "aac-aptx")]
+             CodecKind::Aptx | CodecKind::AptxLl | CodecKind::AptxHd => self.decode_aptx(payload, out),
+             CodecKind::Opus | CodecKind::Opus05 => self.decode_opus(payload, out),
+             CodecKind::Ssc => self.decode_ssc(payload, out),
+@@ -186,6 +197,7 @@ impl Decoder {
+         }
+     }
+ 
++    #[cfg(feature = "aac-aptx")]
+     fn decode_aac(&mut self, payload: &[u8], out: &mut Vec<i16>) {
+         let Decoder { inner: Inner::Aac(dec), stats, pcm, .. } = self else { return };
+         if dec.fill(payload).is_err() {
+@@ -213,6 +225,7 @@ impl Decoder {
+         }
+     }
+ 
++    #[cfg(feature = "aac-aptx")]
+     fn decode_aptx(&mut self, payload: &[u8], out: &mut Vec<i16>) {
+         let Decoder { inner: Inner::Aptx(dec), stats, pcm, aptx_out, .. } = self else { return };
+         let group = openaptx_sys::encoded_group_bytes(dec.is_hd());
+diff --git a/app/src/crates/a2dp-sink/src/tests.rs b/app/src/crates/a2dp-sink/src/tests.rs
+index c758f481ebc43d60f39d6e0c7103e5910efb8dc4..c9f640e0652796bb565ba416e8de02d757550227 100644
+--- a/app/src/crates/a2dp-sink/src/tests.rs
++++ b/app/src/crates/a2dp-sink/src/tests.rs
+@@ -133,6 +133,16 @@ fn a_codec_without_a_decoder_has_none() {
+     assert!(Decoder::new(&format).is_err());
+ }
+ 
++#[cfg(not(feature = "aac-aptx"))]
++#[test]
++fn excluded_decoders_are_unavailable() {
++    for kind in [CodecKind::Aac, CodecKind::Aptx, CodecKind::AptxHd, CodecKind::AptxLl] {
++        let format = StreamFormat { kind, rate: 48_000, channels: 2, description: String::new() };
++        assert!(Decoder::new(&format).is_err());
++    }
++}
++
++#[cfg(feature = "aac-aptx")]
+ /// aptX HD packets of 96 groups (576 bytes) of the test tone, as RTP
+ /// packets, each with `lead` in front of its frames
+ fn aptx_hd_packets(lead: &[u8]) -> Vec<Vec<u8>> {
+@@ -152,6 +162,7 @@ fn aptx_hd_packets(lead: &[u8]) -> Vec<Vec<u8>> {
+     packets
+ }
+ 
++#[cfg(feature = "aac-aptx")]
+ fn decode_all(format: &StreamFormat, packets: &[Vec<u8>]) -> (Vec<i16>, DecodeStats) {
+     let mut dec = Decoder::new(format).unwrap();
+     let mut out = Vec::new();
+@@ -161,6 +172,7 @@ fn decode_all(format: &StreamFormat, packets: &[Vec<u8>]) -> (Vec<i16>, DecodeSt
+     (out, dec.stats())
+ }
+ 
++#[cfg(feature = "aac-aptx")]
+ #[test]
+ fn aptx_hd_with_a_byte_before_its_frames_decodes_as_without_it() {
+     let format = stream_format(CodecKind::AptxHd, 0, 0, &[0xD7, 0, 0, 0, 0x24, 0, 0x12, 0, 0, 0, 0]).unwrap();
 diff --git a/app/src/crates/bt-host/src/l2cap_configs.rs b/app/src/crates/bt-host/src/l2cap_configs.rs
 index 27b3addd3b2300dcc519a5e3af48ddc5d697807d..c346b066764a352950137dac2586d98cb7ebe920 100644
 --- a/app/src/crates/bt-host/src/l2cap_configs.rs
@@ -2171,6 +2438,34 @@ index e3b859cabc28907d5646e0276c3ead3c8f250255..35f51d93b0e976f7f93cc2ac40aa8bb3
      #[test]
      fn a_link_the_device_opened_is_found_by_its_address() {
          let mut s = State::default();
+diff --git a/app/src/crates/btstack-sys/build.rs b/app/src/crates/btstack-sys/build.rs
+index 585cb2fc70c666bfb89bc6af2711a98d49edf5fd..c75b6b98246419e2a3ba6e2b4cfd76f2828952d8 100644
+--- a/app/src/crates/btstack-sys/build.rs
++++ b/app/src/crates/btstack-sys/build.rs
+@@ -196,7 +196,8 @@ fn main() {
+     build.file(btstack.join("3rd-party/micro-ecc/uECC.c"));
+     build.file(btstack.join("chipset/bcm/btstack_chipset_bcm.c"));
+     build.file(btstack.join("3rd-party/rijndael/rijndael.c"));
+-    build.file(csrc.join("shim.c"));
++    // Keep the checkout path out of MSVC's __FILE__ in the shipped binary.
++    build.file("csrc/shim.c");
+ 
+     if env::var_os("CARGO_FEATURE_SBC_REFERENCE").is_some() {
+         // The encoder sources come with the voice codecs below
+diff --git a/app/src/crates/core/Cargo.toml b/app/src/crates/core/Cargo.toml
+index 097c0f643b62c1e85651fbebe01fefbd6f6cf9a5..10d36d5dace8d4cb9de0312b88213d4abad66fef 100644
+--- a/app/src/crates/core/Cargo.toml
++++ b/app/src/crates/core/Cargo.toml
+@@ -21,7 +21,8 @@ a2dp-sink.workspace = true
+ # LE Audio (experimental): plans, SDU sets, --le-sim-volume, the MCP backend
+ le-audio.workspace = true
+ hci-transport.workspace = true
+-codec = { workspace = true, features = ["default"] }
++# Aeris ships without libopenaptx and FDK-AAC. Keep the independent adaptive encoder.
++codec = { workspace = true, features = ["ldac", "aptx-adaptive", "lhdcv5", "opus", "ssc", "lc3"] }
+ pipeline.workspace = true
+ # media_eq.rs: the playback EQ's points as profiles.json keeps them
+ dsp.workspace = true
 diff --git a/app/src/crates/core/src/media_eq.rs b/app/src/crates/core/src/media_eq.rs
 index 17babb16b3320022406626378ae40e6e51f39cf2..e637336125d928951cd720e982093073a26b2a82 100644
 --- a/app/src/crates/core/src/media_eq.rs
@@ -2203,7 +2498,7 @@ index 17babb16b3320022406626378ae40e6e51f39cf2..e637336125d928951cd720e982093073
      if HANDLE.get() != settings {
          tracing::debug!(
 diff --git a/app/src/crates/core/src/mute_output.rs b/app/src/crates/core/src/mute_output.rs
-index b2049847587dfead50b9271657b7dc117714c11b..28fd1fd12646c36e76fc87b92fa18df8255dfcc4 100644
+index b2049847587dfead50b9271657b7dc117714c11b..bd3fc1613b709cab4d27644ddefc984ac9263a02 100644
 --- a/app/src/crates/core/src/mute_output.rs
 +++ b/app/src/crates/core/src/mute_output.rs
 @@ -3,8 +3,10 @@
@@ -2247,7 +2542,7 @@ index b2049847587dfead50b9271657b7dc117714c11b..28fd1fd12646c36e76fc87b92fa18df8
      }
  }
  
-+/// Only the private, local desktop build keeps the speaker mute on release.
++/// The Aeris desktop build keeps the speaker mute on release.
 +/// Other instances and the service agent retain their existing handover.
 +pub fn live_switch(instance: &str) -> bool {
 +    instance == "-aeris-preview"
@@ -2579,7 +2874,7 @@ index b2049847587dfead50b9271657b7dc117714c11b..28fd1fd12646c36e76fc87b92fa18df8
      fn mutes_the_default_device_and_unmutes_at_the_end() {
          let d = Devices::with(&["a", "b"]);
 diff --git a/app/src/crates/core/src/service.rs b/app/src/crates/core/src/service.rs
-index f4b8dd36cfcc6f0fa1ac99843a5921ca5be7d43f..97af4f2ea31a15394144837bb6bfd48921cf5e16 100644
+index f4b8dd36cfcc6f0fa1ac99843a5921ca5be7d43f..4ea391b0c7873b4c12397f954a74bc7026960447 100644
 --- a/app/src/crates/core/src/service.rs
 +++ b/app/src/crates/core/src/service.rs
 @@ -549,6 +549,8 @@ pub enum ServiceEvent {
@@ -2591,7 +2886,16 @@ index f4b8dd36cfcc6f0fa1ac99843a5921ca5be7d43f..97af4f2ea31a15394144837bb6bfd489
      /// A remote classic device initiated an ACL connection while idle
      /// (its address): the core may start its profile
      DeviceBack([u8; 6]),
-@@ -2549,13 +2551,27 @@ fn moves_to_identity(asked: &[u8; 6], told: &bt_host::LeAddr) -> bool {
+@@ -1412,6 +1414,8 @@ impl Inner {
+             // sink tool's own adapter (developer mode)
+             (None, None) => {
+                 let mut usb = self.opts.usb.clone();
++                // A missing or busy radio must not redirect a scan to a different adapter.
++                pin_aeris_adapter(&mut usb, &ipc::instance_suffix(), &s.adapter_id);
+                 if let Some(own) = self.sink.own_adapter() {
+                     tracing::info!("adapter: the A2DP sink tool's own adapter is left to it");
+                     usb.excluded.push(own);
+@@ -2549,13 +2553,27 @@ fn moves_to_identity(asked: &[u8; 6], told: &bt_host::LeAddr) -> bool {
      asked_rpa && identity && told.addr != *asked
  }
  
@@ -2620,7 +2924,7 @@ index f4b8dd36cfcc6f0fa1ac99843a5921ca5be7d43f..97af4f2ea31a15394144837bb6bfd489
      /// Starts and stops waiting for `control` ([`Service::lock_control`]):
      /// the idle watch for LE Audio devices that holds it ends at once
      control_waiters: AtomicUsize,
-@@ -2826,6 +2842,7 @@ impl Service {
+@@ -2826,6 +2844,7 @@ impl Service {
                      // Both resume kinds may come for one resume
                      if inner.power.resume() {
                          tracing::info!("the PC resumed from sleep, Bluetooth will be restarted");
@@ -2628,7 +2932,7 @@ index f4b8dd36cfcc6f0fa1ac99843a5921ca5be7d43f..97af4f2ea31a15394144837bb6bfd489
                      } else {
                          tracing::debug!("power: second resume notification ignored");
                      }
-@@ -2852,7 +2869,7 @@ impl Service {
+@@ -2852,7 +2871,7 @@ impl Service {
          let service = Service {
              inner,
              worker: Mutex::new(None),
@@ -2637,7 +2941,7 @@ index f4b8dd36cfcc6f0fa1ac99843a5921ca5be7d43f..97af4f2ea31a15394144837bb6bfd489
              control_waiters: AtomicUsize::new(0),
              le_watch: Mutex::new(()),
              latest: AtomicU64::new(0),
-@@ -2904,7 +2921,11 @@ impl Service {
+@@ -2904,7 +2923,11 @@ impl Service {
          apply_dev_overrides(&settings);
          let media_keys = settings.media_keys;
          let afh = self.inner.opts.afh.clone().unwrap_or_else(|| afh_policy(&settings).to_owned());
@@ -2649,7 +2953,7 @@ index f4b8dd36cfcc6f0fa1ac99843a5921ca5be7d43f..97af4f2ea31a15394144837bb6bfd489
          let (new_le, new_asha, sharing_changed, sink_off) = {
              let s = self.inner.settings.lock().unwrap_or_else(|e| e.into_inner());
              (s.le_audio(), s.hearing_aids(), old.shared_radio() != s.shared_radio(), old.a2dp_sink() && !s.a2dp_sink())
-@@ -3412,6 +3433,14 @@ impl Service {
+@@ -3412,6 +3435,14 @@ impl Service {
                  .is_some_and(|r| crate::broadcast_volume::endpoint_for(&r.source).is_some())
      }
  
@@ -2664,7 +2968,7 @@ index f4b8dd36cfcc6f0fa1ac99843a5921ca5be7d43f..97af4f2ea31a15394144837bb6bfd489
      /// The source of the stream streaming (None: none streams)
      pub fn streaming_source(&self) -> Option<SourceRequest> {
          if !self.is_running() || self.state() != StreamState::Streaming {
-@@ -3753,7 +3782,7 @@ impl Service {
+@@ -3753,7 +3784,7 @@ impl Service {
  
      /// Takes `control`, first ending an idle watch for LE Audio devices
      /// that holds it ([`Service::watch_le_returning`])
@@ -2673,7 +2977,7 @@ index f4b8dd36cfcc6f0fa1ac99843a5921ca5be7d43f..97af4f2ea31a15394144837bb6bfd489
          self.control_waiters.fetch_add(1, Ordering::AcqRel);
          let control = self.control.lock().unwrap_or_else(|e| e.into_inner());
          self.control_waiters.fetch_sub(1, Ordering::AcqRel);
-@@ -3762,7 +3791,7 @@ impl Service {
+@@ -3762,7 +3793,7 @@ impl Service {
  
      /// Takes `control` for the request with this ticket; None when a newer
      /// one was asked for meanwhile (it runs instead)
@@ -2682,7 +2986,7 @@ index f4b8dd36cfcc6f0fa1ac99843a5921ca5be7d43f..97af4f2ea31a15394144837bb6bfd489
          let control = self.lock_control();
          if self.latest.load(Ordering::Acquire) != ticket {
              tracing::debug!("{what}: skipped, a newer start or stop was asked for");
-@@ -4087,7 +4116,7 @@ impl Service {
+@@ -4087,7 +4118,7 @@ impl Service {
              return IdleListen::NoAdapter;
          }
          // A start or a stop that is under way starts the stack itself
@@ -2691,7 +2995,7 @@ index f4b8dd36cfcc6f0fa1ac99843a5921ca5be7d43f..97af4f2ea31a15394144837bb6bfd489
              return IdleListen::NotNow;
          };
          if !had_host {
-@@ -4117,7 +4146,7 @@ impl Service {
+@@ -4117,7 +4148,7 @@ impl Service {
          if !self.inner.le_active() || self.control_waiters.load(Ordering::Acquire) > 0 {
              return None;
          }
@@ -2700,7 +3004,7 @@ index f4b8dd36cfcc6f0fa1ac99843a5921ca5be7d43f..97af4f2ea31a15394144837bb6bfd489
          let _watch = self.le_watch.lock().unwrap_or_else(|e| e.into_inner());
          if self.is_running() || self.is_scanning() {
              return None;
-@@ -4402,6 +4431,13 @@ impl Service {
+@@ -4402,6 +4433,13 @@ impl Service {
          tracing::debug!("start streaming: scan ended first (still running: {})", self.is_scanning());
      }
  
@@ -2714,10 +3018,16 @@ index f4b8dd36cfcc6f0fa1ac99843a5921ca5be7d43f..97af4f2ea31a15394144837bb6bfd489
      /// Stops streaming and the stack (the adapter is released)
      pub fn shutdown(&self) {
          self.inner.hid.hold();
-@@ -4430,6 +4466,13 @@ fn reconnect_after_restart(stopping: bool, turned_off: bool, last: Option<Stream
+@@ -4430,6 +4468,19 @@ fn reconnect_after_restart(stopping: bool, turned_off: bool, last: Option<Stream
      last.filter(|_| !stopping && !turned_off)
  }
  
++fn pin_aeris_adapter(usb: &mut UsbSelector, instance: &str, id: &str) {
++    if instance == "-aeris-preview" && !id.is_empty() {
++        usb.instance_id = Some(id.to_owned());
++    }
++}
++
 +fn active_desktop_mix(state: StreamState, req: &StreamRequest) -> bool {
 +    matches!(state, StreamState::Connecting | StreamState::Reconnecting | StreamState::Streaming)
 +        && req.le.is_none()
@@ -2728,10 +3038,20 @@ index f4b8dd36cfcc6f0fa1ac99843a5921ca5be7d43f..97af4f2ea31a15394144837bb6bfd489
  fn should_emit_device_back(auto_reconnect: bool, running: bool, scanning: bool) -> bool {
      auto_reconnect && !running && !scanning
  }
-@@ -4831,6 +4874,22 @@ mod tests {
+@@ -4831,6 +4882,32 @@ mod tests {
          assert_eq!(*inner.broadcast_adapter.lock().unwrap(), "");
      }
  
++    #[test]
++    fn aeris_pin_only_the_selected_radio() {
++        let mut usb = UsbSelector::default();
++        pin_aeris_adapter(&mut usb, "", "MOCK-A");
++        pin_aeris_adapter(&mut usb, "-aeris-preview", "");
++        assert!(usb.instance_id.is_none());
++        pin_aeris_adapter(&mut usb, "-aeris-preview", "MOCK-B");
++        assert_eq!(usb.instance_id.as_deref(), Some("MOCK-B"));
++    }
++
 +    #[test]
 +    fn aeris_mute_preflight_spares_idle_and_non_desktop_sources() {
 +        let mut req = StreamRequest { source: SourceRequest::SystemLoopback, ..request() };
@@ -2751,7 +3071,7 @@ index f4b8dd36cfcc6f0fa1ac99843a5921ca5be7d43f..97af4f2ea31a15394144837bb6bfd489
      #[test]
      fn the_output_mute_takes_developer_mode_and_spares_the_test_tone() {
          let settings = |debug_mode, volume_mixer, mute_output| crate::settings::Settings {
-@@ -5215,6 +5274,20 @@ mod tests {
+@@ -5215,6 +5292,20 @@ mod tests {
          assert_eq!(s.state(), StreamState::Idle);
      }
  
@@ -2993,26 +3313,29 @@ index b9316a98afd2f5178d075061ea9271cb252d5476..977bb74d0b4ea5ace0bf0f48720dee85
      fn only_a_stopped_adapter_recovers_with_reconnecting_off() {
          assert!(needs_auto_reconnect(LinkCheck::Reconnect));
 diff --git a/app/src/crates/ipc/src/access.rs b/app/src/crates/ipc/src/access.rs
-index 1fa18c7a46382c3536e7e5833213f0f0c40f78da..f83f18e682b162f7b395c184b91ae28aea80aef6 100644
+index 1fa18c7a46382c3536e7e5833213f0f0c40f78da..eea669d506c560c43158608288628d935fc59edd 100644
 --- a/app/src/crates/ipc/src/access.rs
 +++ b/app/src/crates/ipc/src/access.rs
 @@ -45,6 +45,7 @@ pub enum Access {
  pub fn access(m: &Method) -> Access {
      use Access::*;
      match m {
-+        Method::AerisTone { .. } => NotInService,
++        Method::AerisTone { .. } | Method::AerisProfile => NotInService,
          Method::StateSnapshot
          | Method::StreamStart { .. }
          | Method::StreamStop
 diff --git a/app/src/crates/ipc/src/protocol.rs b/app/src/crates/ipc/src/protocol.rs
-index ad690df347ba22dd02151d99f9d6722ff2f3f2e6..125654dac61b3555a1a17467c01fbab4b82b2587 100644
+index ad690df347ba22dd02151d99f9d6722ff2f3f2e6..7473c868652887015b103c573650fc11c1e92ac0 100644
 --- a/app/src/crates/ipc/src/protocol.rs
 +++ b/app/src/crates/ipc/src/protocol.rs
-@@ -3402,6 +3402,9 @@ pub enum Method {
+@@ -3402,6 +3402,12 @@ pub enum Method {
      /// -> Snapshot
      #[serde(rename = "state.snapshot")]
      StateSnapshot,
-+    /// Private desktop tuning. A bounded JSON document, independent of device profiles.
++    /// A blank WH-1000XM5 playback profile. No pairing or side effects.
++    #[serde(rename = "aeris.profile")]
++    AerisProfile,
++    /// Desktop tuning. A bounded JSON document, independent of device profiles.
 +    #[serde(rename = "aeris.tone")]
 +    AerisTone { action: String, data: String },
      /// Streams this profile (stopping one that runs)

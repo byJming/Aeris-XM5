@@ -306,11 +306,6 @@ namespace Aeris
                 sound.Issue>=0?RoomSound.Fix[sound.Issue]+"，再点可撤回":modified?
                 (config.mode!="base"&&config.enabled?"应用后使用个人曲线，暂停场景叠加":"草稿会保留，应用后用于日常播放"):
                 "可以直接播放电脑里的歌，再点上方风格";
-#if DEMO
-            B("RoomCompare").Content=held?"松开恢复":"按住模拟对比";
-            B("RoomCompare").ToolTip="仅演示交互，不播放声音";
-            T("RoomTip").Text="选一种风格，再试试上面的微调选项";
-#endif
             var state=T("RoomStatus");
             state.Foreground=held||clipOn||modified?mint:dim;
             string name=atStart?RoomSound.Names[sound.Origin]:sound.Title+(canMix?" "+sound.Depth.ToString("0")+"%":"");

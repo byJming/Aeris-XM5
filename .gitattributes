@@ -1,3 +1,8 @@
 * text=auto eol=lf
-*.patch -text
+# Unified diffs require a leading space even for empty context lines.
+*.patch -text whitespace=-blank-at-eol
+*.cmd text eol=crlf
 *.png binary
+Source/Audio/Glimmer.wav binary
+# Preserve the exact upstream notices, including the original line endings.
+LICENSES/third-party/* -text -whitespace

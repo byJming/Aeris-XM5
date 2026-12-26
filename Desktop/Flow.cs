@@ -184,11 +184,6 @@ namespace Aeris
                     default:title="保持当前听感";hint="继续使用「"+name+"」，这一段没有额外调整。";break;
                 }
             }
-#if DEMO
-            if(!on){title="试试自动调音";hint="点击开启，预览不同音乐场景下的调音界面。";}
-            else if(held){title="原声对比演示";hint="此版本不播放声音，松开可返回调音界面。";}
-            else if(auto&&HasMusicDepth)hint+="  演示每 6 秒切换。";
-#endif
             T("FlowState").Text=state;
             var accent=on&&supported&&connected()?mint:lavender;
             T("FlowState").Foreground=accent;Get<Ellipse>("FlowDot").Fill=accent;
@@ -199,10 +194,6 @@ namespace Aeris
             var compare=B("FlowCompare");
             compare.Visibility=supported&&on&&connected()&&!RoomSound.Dry(report.actual)?Visibility.Visible:Visibility.Collapsed;
             compare.Content=held?"松开恢复":"按住听原声";
-#if DEMO
-            compare.Content=held?"松开恢复":"按住模拟对比";
-            compare.ToolTip="演示操作，不播放音频";
-#endif
             compare.Background=held?chosen:lavender;
             compare.Foreground=held?light:ink;
             compare.IsEnabled=!saving;
@@ -217,9 +208,6 @@ namespace Aeris
             Get<UniformGrid>("FlowChoices").Visibility=!simple&&!flowTools?Visibility.Visible:Visibility.Collapsed;
             T("FlowLabel").Text=simple?"":flowTools?"更多设置":"听感偏好";
             T("FlowTip").Text=simple||held?"":flowTools?"按 Esc 返回":saving?"正在保存…":"可选，点一下就会记住";
-#if DEMO
-            if(!simple&&!flowTools&&!held)T("FlowTip").Text="只在本次演示中保留";
-#endif
             string other=RestoreManual?"恢复上次调音":OfferAuto?"开启自动调音":"固定当前听感";
             T("FlowOtherName").Text=other;
             T("FlowOtherHint").Text=RestoreManual?"沿用上次的模式和曲线":OfferAuto?"按播放内容自动微调":"所有歌曲使用同一种听感";

@@ -9,12 +9,14 @@ $work = Join-Path $PSScriptRoot '.build'
 $source = Join-Path $work 'BlueCaster'
 $target = Join-Path $work 'target'
 $app = Join-Path $PSScriptRoot 'App'
-$output = Join-Path $app 'bluecaster-core.exe'
+$programs = 'bluecaster-core.exe','bluecaster-driver.exe'
 $triple = 'x86_64-pc-windows-msvc'
 
 if ($Fetch -and $Offline) { throw '请选择 -Fetch 或 -Offline。' }
 if (!$IsWindows -or [Environment]::Is64BitProcess -eq $false) { throw '请使用 Windows x64 和 64 位 PowerShell 7。' }
-if (Test-Path -LiteralPath $output) { throw 'App 中已有核心。请使用新的源码目录，或先将旧版程序另存。' }
+foreach ($name in $programs) {
+    if (Test-Path -LiteralPath (Join-Path $app $name)) { throw "App 中已有 $name。请在新的源码目录中构建。" }
+}
 if (!(Test-Path -LiteralPath $patch -PathType Leaf)) { throw '缺少 Source\Aeris-Core.patch。' }
 if ($env:GIT_DIR -or $env:GIT_INDEX_FILE -or $env:GIT_WORK_TREE -or $env:GIT_COMMON_DIR) {
     throw '检测到外部 Git 工作区或索引设置。请使用独立的 PowerShell 会话。'
@@ -60,21 +62,40 @@ if ($modules.Count -ne 7 -or ($modules -match '^[^ ]')) { throw '缺少子模块
 Invoke-AerisGit diff --quiet --ignore-submodules=none
 Invoke-AerisGit apply --check --reverse --index $patch
 
-$previous = $env:BLUECASTER_KEEP_OUTPUT_MUTED
+& "$PSScriptRoot\Source\Logo.ps1"
+[IO.File]::Copy("$work\Aeris.ico", "$source\app\resources\aeris.ico", $true)
+# Preserve upstream static CRT linkage while replacing build paths in diagnostics.
+$homeDir = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $HOME '.cargo' }
+$vars = @{
+    BLUECASTER_KEEP_OUTPUT_MUTED = '1'
+    CARGO_PROFILE_RELEASE_LTO = 'off'
+    CARGO_PROFILE_RELEASE_CODEGEN_UNITS = '16'
+    CARGO_PROFILE_RELEASE_DEBUG = '0'
+    CARGO_PROFILE_RELEASE_STRIP = 'debuginfo'
+    CARGO_ENCODED_RUSTFLAGS = @('-C','target-feature=+crt-static',
+        "--remap-path-prefix=$homeDir=/cargo","--remap-path-prefix=$source=/bluecaster",
+        "--remap-path-prefix=$target=/target") -join [char]31
+}
+$previous = @{}
 Push-Location -LiteralPath $source
 try {
     # The mute guard reads this at compile time. Keep output muted on disconnect.
-    $env:BLUECASTER_KEEP_OUTPUT_MUTED = '1'
+    foreach ($key in $vars.Keys) {
+        $previous[$key] = [Environment]::GetEnvironmentVariable($key,'Process')
+        [Environment]::SetEnvironmentVariable($key,$vars[$key],'Process')
+    }
     $compiler = & rustc.exe --version
     if ($LASTEXITCODE -or $compiler -notlike 'rustc 1.100.1 *') { throw '请使用上游指定的 Rust 1.100.1。' }
     $extra = @()
     if ($Offline) { $extra += '--offline' }
-    & cargo.exe build @extra --release --locked --target $triple --target-dir $target -p bluecaster-core-exe --bin bluecaster-core
+    & cargo.exe build @extra --release --locked --target $triple --target-dir $target -p bluecaster-core-exe -p bluecaster-driver --bins
     if ($LASTEXITCODE) { throw '核心编译失败。' }
 } finally {
-    $env:BLUECASTER_KEEP_OUTPUT_MUTED = $previous
+    foreach ($key in $previous.Keys) { [Environment]::SetEnvironmentVariable($key,$previous[$key],'Process') }
     Pop-Location
 }
 [void][IO.Directory]::CreateDirectory($app)
-[IO.File]::Copy("$target\$triple\release\bluecaster-core.exe", $output, $false)
-Get-FileHash -Algorithm SHA256 -LiteralPath $output
+foreach ($name in $programs) {
+    [IO.File]::Copy("$target\$triple\release\$name", "$app\$name", $false)
+    Get-FileHash -Algorithm SHA256 -LiteralPath "$app\$name"
+}

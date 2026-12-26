@@ -7,9 +7,11 @@ $vs=& $locator -latest -products * -requires Microsoft.Component.MSBuild -proper
 $compiler=Join-Path $vs 'MSBuild\Current\Bin\Roslyn\csc.exe'
 Push-Location -LiteralPath $PSScriptRoot
 try {
-    & .\Build.ps1 -Mode Demo
+    [void][IO.Directory]::CreateDirectory($base)
     foreach($test in 'Listening','Bridge'){
-        & $compiler /nologo /langversion:latest /platform:x64 /codepage:65001 /warnaserror /reference:System.Web.Extensions.dll "/out:$base\$test.exe" Desktop\Headset.cs "Desktop\$test.cs" "Source\Tests\$($test)Test.cs"
+        $files=@('Desktop\Headset.cs',"Desktop\$test.cs","Source\Tests\$($test)Test.cs")
+        if($test -eq 'Bridge'){$files+=@('Desktop\SetupBridge.cs','Desktop\EngineHost.cs')}
+        & $compiler /nologo /langversion:latest /platform:x64 /codepage:65001 /warnaserror /reference:System.Web.Extensions.dll "/out:$base\$test.exe" @files
         if($LASTEXITCODE){throw "Compilation failed $test"}
         & "$base\$test.exe"
         if($LASTEXITCODE){throw "Regression failed $test"}
@@ -19,8 +21,8 @@ try {
         $session=Start-Process -FilePath "$base\$($item[1]).exe" -WindowStyle Hidden -WorkingDirectory $base -PassThru
         if(!$session.WaitForExit(20000) -or $session.ExitCode){throw "WPF test failed $($item[0]). See .build\preview-error.txt"}
     }
-    foreach($name in 'auto','start','room','device','equalizer'){
+    foreach($name in 'auto','start','room','device','equalizer','pairing','first'){
         if(!(Test-Path -LiteralPath "$base\$name.png" -PathType Leaf)){throw "Missing screenshot $name"}
     }
-    'WPF and offline demo checks passed.'
+    'Listening, mock IPC, offline WPF and screenshot checks passed.'
 } finally {Pop-Location}

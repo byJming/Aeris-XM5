@@ -1,3 +1,4 @@
+#if SHOWCASE
 using System;
 using System.IO;
 using System.Windows;
@@ -7,11 +8,16 @@ using System.Windows.Media.Imaging;
 
 namespace Aeris
 {
-    // Render the offline demo using its own in-memory device and scene examples.
+    // Render the player UI with in-memory examples. No service or audio device is opened.
     static class Showcase
     {
-        internal static void Attach(Shell shell)
+        internal static int Run()
         {
+            var app=new Application();
+            var shell=new Shell(true);
+            shell.Apply(new Headset{Online=true,State="streaming",Volume=40,Battery=80,Bitrate=990,
+                Rate=48000,Bits=24,Channels=2,Codec="LDAC",GuardAvailable=true,MuteOutput=true,Quality="abr"});
+            shell.ShowTone(true);
             shell.ShowActivated=false; shell.ShowInTaskbar=false;
             shell.WindowStartupLocation=WindowStartupLocation.Manual;
             shell.Left=-4000; shell.Top=-4000;
@@ -34,7 +40,7 @@ namespace Aeris
                 }
                 Capture("start");
                 Click("FlowAction");
-                studio.AdvanceDemo();
+                studio.ShowMusicExample();
                 if(studio.Get<TextBlock>("FlowTitle").Text!="低音已收紧")throw new InvalidOperationException("Simulated music");
                 Capture("auto");
                 Click("FlowMore");Click("FlowRoom");
@@ -42,8 +48,53 @@ namespace Aeris
                 Click("RoomAdvanced");Capture("equalizer");
                 shell.ShowTone(false);
                 Capture("device");
+                shell.Apply(new Headset { Online=true, State="idle", NeedsPairing=true, GuardAvailable=true, MuteOutput=true });
+                if (((TextBlock)root.FindName("ConnectLabel")).Text!="配对耳机" ||
+                    ((CheckBox)root.FindName("Protect")).IsEnabled) throw new InvalidOperationException("First run");
+                Capture("first");
+                var window = new Pairing(null) { ShowActivated=false, ShowInTaskbar=false,
+                    WindowStartupLocation=WindowStartupLocation.Manual, Left=-4000, Top=-4000 };
+                window.Show();
+                var pane=(ScrollViewer)window.Content;
+                pane.Background=window.Background;
+                var adapters=(ListBox)pane.FindName("Adapters");
+                var devices=(ListBox)pane.FindName("Devices");
+                var connect=(Button)pane.FindName("Pair");
+                var assign=(Button)pane.FindName("Assign");
+                var restore=(Button)pane.FindName("Restore");
+                adapters.ItemsSource=new[]{new Bridge.Option("1   USB 蓝牙适配器   ·   WinUSB","winusb","mock")};
+                if (assign.IsEnabled || restore.IsEnabled || connect.IsEnabled) throw new InvalidOperationException("Implicit selection");
+                adapters.SelectedIndex=0;
+                devices.ItemsSource=new[]{new Bridge.Option("WH-1000XM5   ·   尾号 00:01   ·   -45 dBm","","mock")};
+                devices.SelectedIndex=0;
+                if (!connect.IsEnabled || assign.IsEnabled || !restore.IsEnabled) throw new InvalidOperationException("Pairing controls");
+                window.UpdateLayout();
+                var shot=new RenderTargetBitmap((int)pane.ActualWidth,(int)pane.ActualHeight,96,96,PixelFormats.Pbgra32);
+                shot.Render(pane);
+                var output=new PngBitmapEncoder();
+                output.Frames.Add(BitmapFrame.Create(shot));
+                using(var file=File.Create("pairing.png"))output.Save(file);
+                adapters.SelectedIndex=-1;
+                if (connect.IsEnabled || restore.IsEnabled || devices.HasItems) throw new InvalidOperationException("Stale scan");
+                window.Close();
                 shell.Close();
             };
+            return app.Run(shell);
+        }
+    }
+
+    internal sealed partial class Studio
+    {
+        internal void ShowMusicExample()
+        {
+            if(!simulated||!ready||!config.enabled||!Following||!HasMusicDepth)
+                throw new InvalidOperationException("Automatic tuning must be enabled first");
+            report.scene="music";report.detection="confirmed";report.signal=true;
+            report.profile="bass";
+            report.actual=config.curve.Copy();
+            report.actual.db[1]-=1;
+            DrawFlow();
         }
     }
 }
+#endif

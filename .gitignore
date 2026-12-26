@@ -10,6 +10,9 @@
 !/Build.ps1
 !/Build-Core.ps1
 !/Check.ps1
+!/Package.ps1
+!/Aeris.cmd
+!/Aeris-Video.cmd
 !/Desktop/
 !/Source/
 !/docs/
@@ -20,6 +23,9 @@
 /Source/*
 !/Source/Logo.ps1
 !/Source/Aeris-Core.patch
+!/Source/Audio/
+/Source/Audio/*
+!/Source/Audio/Glimmer.wav
 !/Source/Tests/
 /Source/Tests/*
 !/Source/Tests/*.cs
@@ -31,5 +37,10 @@
 !/docs/equalizer.png
 !/docs/device.png
 !/docs/start.png
+!/docs/pairing.png
 /LICENSES/*
 !/LICENSES/BlueCaster-MIT.txt
+!/LICENSES/third-party/
+/LICENSES/third-party/*
+!/LICENSES/third-party/*.txt
+!/LICENSES/third-party/THIRD_PARTY_LICENSES.md

@@ -1,15 +1,18 @@
-# 版权及第三方组件
+# 许可与第三方组件
 
-Aeris 的桌面界面、公开预览脚本、自绘图形、截图和新增代码按 [MIT](LICENSE) 提供。演示包仅含使用模拟数据的桌面程序及说明和许可，不内置蓝牙组件、编解码器、耳机照片或试听音频。
+Aeris 的桌面窗口、脚本、自绘图形和新增代码使用 [MIT](LICENSE) 许可。内置的 8 秒器乐《微光》是为本项目生成的原创试听片段。界面截图使用虚构的设备状态。名称 Sony、WH-1000XM5 和 LDAC 用于说明兼容目标，不代表官方认证或背书。
 
-## BlueCaster
+## 上游与源码
 
-[核心补丁](Source/Aeris-Core.patch)以 [BlueCaster v3.2.0-beta.1](https://github.com/SeiyaFunaokaJP/BlueCaster/blob/c3637d1f645662200b4699cdb5f8833b3dae2eb5/README.md) 为基线，固定提交 `c3637d1f645662200b4699cdb5f8833b3dae2eb5`。原作者为 Seiya Funaoka。上游代码提供 [Apache-2.0 或 MIT](https://github.com/SeiyaFunaokaJP/BlueCaster/blob/c3637d1f645662200b4699cdb5f8833b3dae2eb5/LICENSE) 选项。本项目对涉及的上游源码选用 MIT，保留完整[版权与许可文本](LICENSES/BlueCaster-MIT.txt)。
+蓝牙核心和驱动助手基于 Seiya Funaoka 的 [BlueCaster v3.2.0-beta.1](https://github.com/SeiyaFunaokaJP/BlueCaster/tree/c3637d1f645662200b4699cdb5f8833b3dae2eb5)，固定提交 `c3637d1f645662200b4699cdb5f8833b3dae2eb5`。上游提供 Apache-2.0 或 MIT 选项，本项目选用 [MIT](LICENSES/BlueCaster-MIT.txt)。
 
-补丁修改托盘、IPC、连接和静音处理，新增调音控制、场景判断、试听与滤波。它不包含上游二进制资源、子模块或驱动文件。BlueCaster 的名称用于标注来源和兼容性。
+[Aeris 的源码及补丁](https://github.com/byJming/Aeris-XM5/tree/v1.4.0-preview.2)保留在同一发布标签下。[构建说明](BUILD-notes.md)记录如何取回固定的上游代码和子模块，应用补丁并重新编译。修改包括托盘、首次配对配置、实例隔离、IPC、连接、外放保护、场景判断、试听和滤波。
 
-## 自行编译的核心
+## Windows 包
 
-BlueCaster 依赖项各自的条款见[固定版本的第三方说明](https://github.com/SeiyaFunaokaJP/BlueCaster/blob/c3637d1f645662200b4699cdb5f8833b3dae2eb5/THIRD_PARTY_LICENSES.md)。尤其是静态链接的 [BTstack](https://github.com/bluekitchen/btstack/blob/9edb5d82ea6ec4466a393415d65030929330acdf/LICENSE)，其随附许可限制使用、修改和再分发为个人受益和非商业目的，并要求保留相应声明。Aeris 的 MIT 许可不会扩大这些权利。再分发或用于商业项目之前，请自行核对所需授权、编解码器和其他依赖的适用条款。
+**包含 BTstack 的程序仅供个人非商业使用和再分发。** 使用、修改与再分发均受 [BTstack 完整许可](LICENSES/third-party/BTstack-LICENSE.txt) 约束。商业使用需向 BlueKitchen 取得相应许可。Aeris 自有代码的 MIT 许可不改变第三方组件的条款。
 
-本地音频片段解码和视频工具可使用用户自行安装的 FFmpeg、FFprobe 和 FFplay。这些外部程序没有打包在本项目中。Sony 和 WH-1000XM5 的名称仅用于说明设备适配目标。
+- [libldac 许可](LICENSES/third-party/libldac-LICENSE.txt)及 [Sony 的 NOTICE](LICENSES/third-party/libldac-NOTICE.txt) 随包提供。NOTICE 提出产品认证要求。项目未经过 Sony 的 LDAC 认证，尚未确认该要求对免费非商业 Windows 应用的适用方式。参阅 [Sony 说明](https://www.sony.co.jp/en/Products/LDAC/aosp/)。
+- [上游第三方组件说明](LICENSES/third-party/THIRD_PARTY_LICENSES.md)和 [Rust 依赖声明](LICENSES/third-party/rust-crates.txt)覆盖上游多个程序及可选功能。仅列入清单不代表该组件随本包分发。实际使用的库保留各自的许可文本，见 `LICENSES/third-party`。
+- 本次构建保留 LDAC、SBC 和核心的其他必要依赖。为减少 XM5 以外的编解码依赖，发布物排除 FDK-AAC 和 libopenaptx，保留独立的 aptX Adaptive 实现。本项目只针对 WH-1000XM5 的经典蓝牙播放设计。
+- 包内提供调用 Windows 驱动管理接口的助手。Windows 自带的 WinUSB、硬件厂商固件和 FFmpeg 工具不随包分发。部分 Realtek 适配器需要用户在界面中确认，才会由本机从 kernel.org 下载上游固定版本的固件并校验 SHA-256。

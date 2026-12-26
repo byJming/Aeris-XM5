@@ -23,6 +23,35 @@ namespace Aeris
         readonly Geometry playShape=Geometry.Parse("M 2,1 Q 2,-1 4,0 L 17,8 Q 19,9 17,10 L 4,18 Q 2,19 2,17 Z");
         readonly Geometry stopShape=new RectangleGeometry(new Rect(0,0,15,15),3,3);
         static string StampSeconds(double x)=>((int)x/60)+":"+((int)x%60).ToString("00");
+        // The bundled eight-second clip has a fixed PCM layout. Local songs
+        // continue to use LocalClip's separate decoder and validation.
+        static float[] Glimmer()
+        {
+            const int bytes=48000*8*2*2;
+            using(var stream=typeof(Studio).Assembly.GetManifestResourceStream("Glimmer")){
+                if(stream==null||stream.Length!=44+bytes)throw new InvalidDataException("内置片段不完整。");
+                using(var reader=new BinaryReader(stream)){
+                    if(reader.ReadUInt32()!=0x46464952||reader.ReadInt32()!=36+bytes||reader.ReadUInt32()!=0x45564157||
+                        reader.ReadUInt32()!=0x20746D66||reader.ReadInt32()!=16||reader.ReadUInt16()!=1||
+                        reader.ReadUInt16()!=2||reader.ReadInt32()!=48000||reader.ReadInt32()!=192000||
+                        reader.ReadUInt16()!=4||reader.ReadUInt16()!=16||reader.ReadUInt32()!=0x61746164||
+                        reader.ReadInt32()!=bytes)throw new InvalidDataException("内置片段格式无效。");
+                    var raw=reader.ReadBytes(bytes);
+                    if(raw.Length!=bytes)throw new EndOfStreamException();
+                    var pcm=new float[bytes/2];
+                    for(int i=0;i<pcm.Length;i++)pcm[i]=(short)(raw[2*i]|raw[2*i+1]<<8)/32768f;
+                    return pcm;
+                }
+            }
+        }
+        void InitialWave()
+        {
+            var pcm=Glimmer();
+#if QA
+            if(pcm.Length!=768000||!pcm.Any(x=>Math.Abs(x)>.001f))throw new InvalidDataException("Empty built-in clip");
+#endif
+            DrawWave(pcm);
+        }
         internal static string EncodeClip(ToneCurve curve,float[] pcm)
         {
             if(pcm.Length<96000||pcm.Length>768000||pcm.Length%2!=0)throw new InvalidDataException();
@@ -37,10 +66,12 @@ namespace Aeris
                 if(clipOn){EndRoom();DrawRoom();if(modified)ScheduleRoom();}else PlayClip();
             });
             Click("RoomFile",PickFile);
+            B("RoomClear").Content="微光";
+            B("RoomClear").ToolTip="切回内置试听片段";
             Click("RoomClear",()=>{
                 if(clipOn)EndRoom();
                 localTrack=null;trackSeconds=8;Dial("ClipSeek").Value=0;
-                DrawWave(new float[71]);DrawRoom();if(modified)ScheduleRoom();
+                InitialWave();DrawRoom();if(modified)ScheduleRoom();
             });
             Click("RoomReplay",async()=>{
                 if(!clipOn){PlayClip();return;}
@@ -48,7 +79,7 @@ namespace Aeris
                 catch(Exception ex){EndRoom();DrawRoom();notify(ex.Message);}
             });
             Dial("ClipSeek").ValueChanged+=(_,__)=>{if(!paintingRoom)DrawClip();};
-            DrawWave(new float[71]);
+            InitialWave();
         }
         void DrawWave(float[] samples)
         {
@@ -94,13 +125,13 @@ namespace Aeris
         {
             var seek=Dial("ClipSeek");
             bool local=localTrack!=null;
-            T("ClipTitle").Text=local?Path.GetFileNameWithoutExtension(localTrack):simulated?"静音演示":"本地片段";
+            T("ClipTitle").Text=local?Path.GetFileNameWithoutExtension(localTrack):"微光";
             T("ClipCaption").Text=clipOn?("循环试听   ·   "+loopSeconds.ToString("0.#")+" 秒"):
-                local?("从 "+StampSeconds(seek.Value)+" 开始   /   "+StampSeconds(trackSeconds)):simulated?"不读取音乐文件":"选择音乐后试听";
+                local?("从 "+StampSeconds(seek.Value)+" 开始   /   "+StampSeconds(trackSeconds)):"内置试听   ·   8 秒循环";
             B("RoomFile").IsEnabled=!roomBusy&&!simulated;
             B("RoomClear").Visibility=local?Visibility.Visible:Visibility.Collapsed;
             B("RoomClear").IsEnabled=!roomBusy;
-            B("RoomPlay").IsEnabled=(!roomBusy||cancelClip!=null)&&RoomOnline&&(local||cancelClip!=null);
+            B("RoomPlay").IsEnabled=(!roomBusy||cancelClip!=null)&&RoomOnline&&!simulated;
             B("RoomReplay").IsEnabled=clipOn&&!roomBusy;
             B("RoomReplay").ToolTip="从同一个起点重新听";
             string label=cancelClip!=null?"取消加载":clipOn?"停止试听，回到电脑声音":"播放片段，暂时代替电脑声音";
@@ -138,14 +169,14 @@ namespace Aeris
         }
         async void PlayClip()
         {
-            if(roomBusy||!RoomOnline||clipOn||held||simulated||localTrack==null)return;
+            if(roomBusy||!RoomOnline||clipOn||held||simulated)return;
             int session=roomSession;
             roomBusy=true;roomDue=false;DrawRoom();
             using(var cancel=new CancellationTokenSource()){
                 cancelClip=cancel;DrawRoom();
                 try{
                     string file=localTrack;double offset=Dial("ClipSeek").Value;
-                    float[] samples=await LocalClip.Read(file,offset,cancel.Token);
+                    float[] samples=file==null?await Task.Run(Glimmer,cancel.Token):await LocalClip.Read(file,offset,cancel.Token);
                     cancel.Token.ThrowIfCancellationRequested();
                     if(!modified&&config.enabled&&config.mode=="auto"&&!simulated)
                     {

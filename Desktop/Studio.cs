@@ -149,10 +149,6 @@ namespace Aeris
             SetupListening();
             SetupRoom();
             SetupFlow();
-#if DEMO
-            T("GuideHint").Text="预览四轮听感选择。\n此演示不播放声音。";
-            demoTimer.Tick+=(_,__)=>AdvanceDemo();
-#endif
             status.Tick+=async(_,__)=>await Poll();
             save.Tick+=(_,__)=>{save.Stop();Flush();};
             edit.Tick+=async(_,__)=>{
@@ -273,35 +269,22 @@ namespace Aeris
             refreshing=false;
             if(repaint)PaintCurve();
         }
-#if DEMO
-        // UI examples only. No audio is read or played by this build.
-        readonly DispatcherTimer demoTimer=new DispatcherTimer{Interval=TimeSpan.FromSeconds(6)};
-        int demoStep;
-        internal void AdvanceDemo()
-        {
-            if(!visible||page!="Flow"||!ready||held||flowTools||!config.enabled||!Following)return;
-            report.scene="music";report.detection="confirmed";report.signal=true;
-            report.actual=config.curve.Copy();
-            report.profile=HasMusicDepth?new[]{"bass","bright","thin",""}[demoStep++%4]:"";
-            if(report.profile!="")report.actual.db[report.profile=="bright"?6:1]+=report.profile=="thin"?1:-1;
-            DrawFlow();
-        }
-#endif
         internal void Enter()
         {
             visible=true;life++;
+#if QA || SHOWCASE
             if(simulated)
             {
-#if DEMO
-                if(report.detection==null)report=new ToneState{profile="",detection="idle"};
-                demoTimer.Start();
-#else
+#if QA
                 report=new ToneState{config=new ToneConfig{curve=new ToneCurve{db=new[]{2.2,1.3,-.8,-.3,1.1,.6,-.5,1.4}},enabled=true,mode="auto"},
                     profile="",detection="confirmed",scene="music",app="Player.exe",reason="音乐播放器与内容特征一致",pre=-3.6};
                 report.actual=report.config.curve.With(new[]{2.7,1.44,-1,-.3,1.3,.71,-.5,1.75});
+#else
+                report=new ToneState{profile="",detection="idle"};
 #endif
                 Ready();return;
             }
+#endif
             Get<Border>("Loading").Visibility=Visibility.Visible;ready=false;
             status.Start();ConnectionChanged();
         }
@@ -331,9 +314,6 @@ namespace Aeris
         internal void Leave()
         {
             if(visible&&ready&&page=="Room")RememberDraft();
-#if DEMO
-            demoTimer.Stop();
-#endif
             visible=false;life++;status.Stop();save.Stop();edit.Stop();
             if(dirty)Flush();
             if(page=="Room")EndRoom();
@@ -391,9 +371,6 @@ namespace Aeris
                 {
                     dirty=false;int rev=version;
                     if(simulated){report.actual=config.curve.Copy();report.scene=config.mode=="auto"?"music":config.mode;}
-#if DEMO
-                    report.profile="";report.signal=config.enabled;report.detection=config.enabled?"confirmed":"idle";
-#endif
                     var s=await Call("save",config);
                     if(rev==version)report=s;
                 }while(dirty && !editDue);

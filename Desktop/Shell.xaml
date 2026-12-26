@@ -113,9 +113,7 @@
     <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" Margin="28,0,0,0">
       <Image x:Name="Wordmark" Width="28" Height="28" Margin="0,0,10,0"/>
       <TextBlock Text="Aeris" FontFamily="Segoe UI Variable Display, Segoe UI" FontWeight="SemiBold" FontSize="21" VerticalAlignment="Center"/>
-      <Border Margin="14,0,0,0" VerticalAlignment="Center">
-        <TextBlock x:Name="DemoLabel" Visibility="Collapsed" Text="静音演示  ·  模拟数据" Foreground="#BEB6FC" FontSize="13"/>
-      </Border>
+
     </StackPanel>
     <Border Width="176" Height="36" CornerRadius="12" Background="#25252E" Padding="3" HorizontalAlignment="Center" VerticalAlignment="Center">
       <UniformGrid Columns="2">
@@ -262,9 +260,9 @@
           <TextBlock Name="GuardCaption" Style="{StaticResource Caption}" TextWrapping="Wrap" LineHeight="19" Margin="0,39,0,0"/>
         </Grid>
       </Border>
-      <TextBlock Text="预览版不附带驱动或配对资料" Style="{StaticResource Caption}" VerticalAlignment="Top" Margin="18,397,0,0"/>
+      <Button Name="PairingBtn" VerticalAlignment="Top" Height="42" Background="#303139" Margin="0,383,0,0" Content="配对耳机与恢复 Windows 蓝牙"/>
       <Grid Height="30" VerticalAlignment="Bottom">
-        <TextBlock VerticalAlignment="Center" Text="Aeris   1.4.0 Preview 1    ·    BlueCaster" Style="{StaticResource Caption}"/>
+        <TextBlock VerticalAlignment="Center" Text="Aeris   1.4.0 Preview 2    ·    BlueCaster" Style="{StaticResource Caption}"/>
         <Button Name="Quit" HorizontalAlignment="Right" Style="{StaticResource Bare}" Padding="6,3" Foreground="#C4C4D1" FontSize="13" Content="退出 Aeris"/>
       </Grid>
     </Grid>

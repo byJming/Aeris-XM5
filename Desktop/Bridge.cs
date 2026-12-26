@@ -15,7 +15,7 @@ using Json = System.Collections.Generic.Dictionary<string, object>;
 
 namespace Aeris
 {
-    public sealed class Bridge : IDisposable
+    public sealed partial class Bridge : IDisposable
     {
         const string Target = "WH-1000XM5";
         const string Toggle = "connect_toggle";
@@ -305,7 +305,7 @@ namespace Aeris
             await Request(s, "settings.set", new { settings }).ConfigureAwait(false);
         }
 
-        async Task<Json> Request(Session s, string method, object parameters = null)
+        async Task<Json> Request(Session s, string method, object parameters = null, int timeoutMs = 5000)
         {
             var reply = new TaskCompletionSource<Json>(TaskCreationOptions.RunContinuationsAsynchronously);
             long id;
@@ -317,7 +317,7 @@ namespace Aeris
                 id = ++s.Id;
                 s.Quitting = method == "app.quit";
             }
-            using (var deadline = new CancellationTokenSource(5000))
+            using (var deadline = new CancellationTokenSource(timeoutMs))
             using (deadline.Token.Register(() => { reply.TrySetResult(null); s.Pipe.Dispose(); }))
             {
                 var req = new Json { ["type"] = "request", ["method"] = method, ["id"] = id };
@@ -341,7 +341,13 @@ namespace Aeris
                     {
                         case "profile.not_found": throw new InvalidOperationException("找不到耳机配置。");
                         case "stream.busy": throw new InvalidOperationException("耳机正在连接，请稍后再试。");
-                        case "adapter.driver_missing": throw new InvalidOperationException("蓝牙适配器尚未就绪。");
+                        case "adapter.uac_cancelled": throw new InvalidOperationException("已取消管理员授权，请刷新适配器列表。");
+                        case "adapter.restore_other_radio": throw new InvalidOperationException("已恢复驱动，Windows 正在使用另一个适配器。请在系统设置中确认。");
+                        case "adapter.driver_failed": throw new InvalidOperationException("未能切换驱动。请保留 Data，刷新后核对适配器状态。");
+                        case "firmware.download_failed": throw new InvalidOperationException("固件下载或校验失败，请检查网络并重试。");
+                        case "adapter.init_failed": case "adapter.driver_missing":
+                            throw new InvalidOperationException("适配器未就绪，请检查 WinUSB 和厂商固件。");
+                        case "settings.save_failed": case "profile.save_failed": throw new InvalidOperationException("无法保存设置，请检查 Data 文件夹的写入权限。");
                         case "settings.output_mute_failed": throw new InvalidOperationException("扬声器静音失败，外放保护未开启。请检查 Windows 默认输出。");
                         case "tone.write": throw new InvalidOperationException("无法保存调音设置，请检查 Data 文件夹。");
                         case "tone.invalid": throw new InvalidOperationException("调音参数无效或超出数量上限。");
@@ -387,6 +393,7 @@ namespace Aeris
             return new Headset
             {
                 Online = true, State = Text(stream, "state"), Message = Text(Get(stream, "message") as Json, "key"),
+                NeedsPairing = FindProfile(state) == null || Get(settings, "setup_done") is false,
                 Battery = Number(stream, "battery"), Volume = Number(stream, "volume"),
                 Codec = Text(info, "codec"), Bitrate = Number(stream, "slow_link") ?? Number(info, "bitrate_kbps") ?? 0,
                 Rate = Number(info, "sample_rate") ?? 0, Bits = Number(info, "bits") ?? 0,

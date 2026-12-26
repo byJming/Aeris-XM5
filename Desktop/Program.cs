@@ -10,8 +10,8 @@ using System.Windows.Threading;
 [assembly: AssemblyDescription("WH-1000XM5 · LDAC")]
 [assembly: AssemblyProduct("Aeris")]
 [assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyFileVersion("1.4.0.0")]
-[assembly: AssemblyInformationalVersion("1.4.0-preview.1")]
+[assembly: AssemblyFileVersion("1.4.0.2")]
+[assembly: AssemblyInformationalVersion("1.4.0-preview.2")]
 
 namespace Aeris
 {
@@ -25,16 +25,8 @@ namespace Aeris
             {
 #if QA
                 return Preview.Run(args);
-#elif DEMO
-                var app=new Application();
-                var shell=new Shell(true);
-                shell.Apply(new Headset {Online=true,State="streaming",Volume=40,Battery=80,Bitrate=990,
-                    Rate=48000,Bits=24,Channels=2,Codec="LDAC",GuardAvailable=true,MuteOutput=true,Quality="abr"});
-                shell.ShowTone(true);
-#if SHOWCASE
-                Showcase.Attach(shell);
-#endif
-                return app.Run(shell);
+#elif SHOWCASE
+                return Showcase.Run();
 #else
                 if (args.Length>0 && args[0]=="--video") return Video.Open(args);
                 if (Array.IndexOf(args, "--background") >= 0)

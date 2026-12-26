@@ -72,20 +72,43 @@ namespace Aeris
                     throw new InvalidOperationException("请以普通用户身份打开应用。");
         }
 
-        static void CheckProfile()
+        // No machine-specific profile is shipped. Create only in a new, empty
+        // folder. Never regenerate over a damaged or partially moved installation.
+        internal static void CheckProfile(string data)
         {
+            string path = Path.Combine(data, "settings.json");
+            if (!File.Exists(path))
+            {
+                Directory.CreateDirectory(data);
+                if (Directory.GetFileSystemEntries(data).Length != 0)
+                    throw new InvalidOperationException("Data 中已有其他资料，但缺少设置文件。请保留原目录并重新完整解压。");
+                var defaults = new {
+                    schema_version = 10, language = "zh-CN", start_with_windows = false,
+                    setup_done = false, check_updates_on_startup = false, notify_connected = false,
+                    debug_mode = true, volume_mixer = true, output_mute = true, volume_sync = false,
+                    auto_codec = false, connect_at_startup = false, auto_reconnect = false,
+                    away_reconnect_mode = "off", away_reconnect_minutes = 1, away_reconnect_count = 10,
+                    le_mode = "classic", le_audio_experimental = false, afh = "auto",
+                    media_keys = true, tray_click_opens_window = true,
+                    dev_overrides = new { idle_suspend_secs = 0 },
+                    hotkeys = new { connect_toggle = "ctrl+alt+b" }
+                };
+                var bytes = Encoding.UTF8.GetBytes(new JavaScriptSerializer().Serialize(defaults));
+                using (var f = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                    f.Write(bytes, 0, bytes.Length);
+            }
             Dictionary<string, object> settings;
             try
             {
-                var raw = File.ReadAllText(Path.Combine(Data, "settings.json"), new UTF8Encoding(false, true));
+                var raw = File.ReadAllText(path, new UTF8Encoding(false, true));
                 settings = new JavaScriptSerializer().DeserializeObject(raw) as Dictionary<string, object>;
                 if (settings == null) throw new InvalidDataException();
             }
-            catch (Exception) { throw new InvalidOperationException("缺少已配置的本地播放环境。直接体验界面请运行 Aeris-Demo.exe。"); }
+            catch (Exception) { throw new InvalidOperationException("无法读取 Data 中的设置。原文件已保留，请检查后重试。"); }
             bool Is(string key, bool value) => settings.TryGetValue(key, out var x) && x is bool b && b == value;
             if (!Is("start_with_windows", false))
                 throw new InvalidOperationException("请先关闭 BlueCaster 自带的登录启动。");
-            if (!Is("setup_done", true) || !Is("debug_mode", true) || !Is("volume_mixer", true) ||
+            if (!(Is("setup_done", true) || Is("setup_done", false)) || !Is("debug_mode", true) || !Is("volume_mixer", true) ||
                 !settings.TryGetValue("output_mute", out var mute) || !(mute is bool))
                 throw new InvalidOperationException("个人配置不完整，未启动耳机服务。");
         }
@@ -104,8 +127,8 @@ namespace Aeris
                     }
                     if (MutexPresent("BlueCaster_Core") || MutexPresent("A2DPWB_v2_Core"))
                         throw new InvalidOperationException(Conflict);
-                    CheckProfile();
-                    if (!File.Exists(Core)) throw new InvalidOperationException("找不到本目录中的耳机服务。");
+                    if (!File.Exists(Core)) throw new InvalidOperationException("找不到耳机服务。请完整解压 Windows 版，或先构建核心。");
+                    CheckProfile(Data);
                     var launch = new ProcessStartInfo(Core, "--background")
                     {
                         WorkingDirectory = App, UseShellExecute = false,

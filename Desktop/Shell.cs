@@ -114,6 +114,7 @@ namespace Aeris
             Btn("ToneTab").Click += (_,__) => ShowTone(true);
             Btn("DeviceTab").Click += (_,__) => {ShowTone(false);Page(false);};
             Btn("Back").Click += (_,__) => Page(false);
+            Btn("PairingBtn").Click += (_,__) => OpenPairing();
             foreach (var control in new[]{protect,guardSwitch})
             {
                 control.Checked += GuardChanged;
@@ -137,6 +138,7 @@ namespace Aeris
             }
             connect.Click += async (_,__) => {
                 if(!last.Online) { await Retry(); return; }
+                if(last.NeedsPairing && !Active && !Connecting) { OpenPairing(); return; }
                 if(!last.GuardAvailable && !Active && !Connecting) { Page(true); ShowMessage("请检查外放保护配置"); return; }
                 await Command(Active || Connecting ? "stop" : "start");
             };
@@ -154,11 +156,7 @@ namespace Aeris
             toast.Tick += (_,__) => { toast.Stop(); Get<Border>("Toast").Visibility=Visibility.Collapsed; };
             startupTimer.Tick += (_,__) => { startupTimer.Stop(); startupPending=false; Refresh(); };
             Btn("Quit").Click += async (_,__) => { if(preview)Close(); else await Quit(); };
-            if(preview){
-                Title="Aeris  ·  静音演示";
-                Text("DemoLabel").Visibility=Visibility.Visible;
-                Btn("CloseBtn").ToolTip="关闭演示";
-            }
+
             Btn("Cancel").Click += (_,__) => Dismiss();
             Btn("Accept").Click += async (_,__) => {
                 var action=confirm; Dismiss(); if(action!=null && !preview) await action();
@@ -209,6 +207,14 @@ namespace Aeris
             Refresh();
             if (preview) return;
             startupTimer.Start();
+        }
+
+        void OpenPairing()
+        {
+            if(preview || !last.Online || quitting || busy)return;
+            if(Active || Connecting){ShowMessage("请先断开耳机，再设置配对或恢复蓝牙。");return;}
+            if(new Pairing(bridge){Owner=this,Icon=Icon}.ShowDialog()==true)
+                Page(false);
         }
 
         internal void ShowTone(bool on)
@@ -292,7 +298,7 @@ namespace Aeris
             a.Codec==b.Codec && (a.Bitrate>0)==(b.Bitrate>0) && a.Rate==b.Rate && a.Bits==b.Bits &&
             a.Channels==b.Channels && a.Quality==b.Quality && a.AutoConnect==b.AutoConnect &&
             a.AutoReconnect==b.AutoReconnect && a.MuteOutput==b.MuteOutput && a.GuardAvailable==b.GuardAvailable &&
-            a.Hotkey==b.Hotkey && a.HotkeyFailed==b.HotkeyFailed;
+            a.Hotkey==b.Hotkey && a.HotkeyFailed==b.HotkeyFailed && a.NeedsPairing==b.NeedsPairing;
         internal void Apply(Headset state)
         {
             if (quitting) return;
@@ -366,7 +372,8 @@ namespace Aeris
             bool captureError=error && last.Message=="error.audio_capture_start";
             string state=captureError?"音频未就绪":starting?"正在启动":offline?"核心未运行":Active?"已连接":waiting?(last.Message=="status.connecting_retry"?"正在重试…":"正在连接"):
                 error?"连接失败":noAnswer||(last.AutoReconnect&&last.Message=="status.device_off")?"等待耳机开机":"未连接";
-            Text("Status").Text=state;
+            bool setup=!offline&&last.NeedsPairing&&!Active&&!waiting;
+            Text("Status").Text=setup?"等待配对":state;
             Text("Status").ToolTip=captureError?"请检查默认音频设备和静音状态。":offline ? startupFailure : error ? "请确认耳机已开机，并且未被其他设备占用。" : null;
             Get<System.Windows.Shapes.Ellipse>("StatusDot").Fill=Active?green:waiting||starting?violet:error?yellow:gray;
             RefreshBattery();
@@ -374,6 +381,7 @@ namespace Aeris
             connect.Background=Active||waiting ? subtle : violet;
             connect.Foreground=Active||waiting ? white : ink;
             string action=starting?"正在启动":offline?"重新启动":waiting?"取消连接":Active?"断开连接":error?"重新连接":"连接耳机";
+            if(setup)action="配对耳机";
             Text("ConnectLabel").Text=action;
             AutomationProperties.SetName(connect,action);
             connect.ToolTip=last.HotkeyFailed||string.IsNullOrEmpty(last.Hotkey)?null:ShortcutLabel(last.Hotkey);
@@ -392,13 +400,14 @@ namespace Aeris
             {
                 var btn=Btn(mode.Item1);
                 var on=last.Quality==mode.Item2;
-                btn.IsEnabled=!offline&&!waiting&&!busy&&last.GuardAvailable;
+                btn.IsEnabled=!offline&&!waiting&&!busy&&last.GuardAvailable&&!setup;
                 btn.Background=on?selected:Brushes.Transparent;
                 btn.Foreground=on?white:gray;
                 btn.FontWeight=on?FontWeights.SemiBold:FontWeights.Normal;
                 AutomationProperties.SetItemStatus(btn,on?"已选择":"");
             }
-            Text("QualityHint").Text=offline?"启动核心后可选择音质模式":QualityHint(last.Quality);
+            Text("QualityHint").Text=setup?"点击「配对耳机」，选择蓝牙适配器并搜索耳机":offline?"启动核心后可选择音质模式":QualityHint(last.Quality);
+            Btn("PairingBtn").IsEnabled=!offline&&!busy&&!quitting;
             bool available=last.GuardAvailable&&!offline;
             Text("GuardState").Text=offline?"待确认":captureError||!available?"请检查":guard?"已开启":"已关闭";
             Get<System.Windows.Shapes.Path>("Shield").Stroke=!available?gray:guard&&!captureError?green:yellow;
@@ -418,11 +427,7 @@ namespace Aeris
                 Text("KeyHint").Foreground=last.HotkeyFailed?yellow:gray;
                 Btn("Hotkey").Content=ShortcutLabel(last.Hotkey);
             }
-#if DEMO
-            foreach(string id in new[]{"Connect","Hotkey","AutoMode","StableMode","HighMode"})Btn(id).IsEnabled=false;
-            volume.IsEnabled=auto.IsEnabled=protect.IsEnabled=guardSwitch.IsEnabled=startup.IsEnabled=false;
-            Text("QualityHint").Text="模拟连接，仅供查看。此版本不会控制音频设备。";
-#endif
+            if(setup)auto.IsEnabled=guardSwitch.IsEnabled=protect.IsEnabled=Btn("Hotkey").IsEnabled=false;
             updating=false;
         }
 

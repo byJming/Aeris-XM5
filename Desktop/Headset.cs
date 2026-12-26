@@ -4,6 +4,7 @@ namespace Aeris
     public sealed class Headset
     {
         public bool Online { get; internal set; }
+        public bool NeedsPairing { get; internal set; }
         public string State { get; internal set; } = "offline";
         public string Message { get; internal set; } = "";
         public int? Battery { get; internal set; }
