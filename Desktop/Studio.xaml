@@ -1,0 +1,341 @@
+<Grid xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+  Width="836" Height="476" VerticalAlignment="Top" Margin="0,13,0,0" Background="#111216">
+  <Grid.Resources>
+    <Style x:Key="Card" TargetType="Border">
+      <Setter Property="Background" Value="#1C1D23"/><Setter Property="BorderBrush" Value="#14FFFFFF"/>
+      <Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="19"/><Setter Property="Padding" Value="19,16"/>
+    </Style>
+    <Style x:Key="Small" TargetType="TextBlock"><Setter Property="FontSize" Value="13"/><Setter Property="Foreground" Value="#B2B3C2"/><Setter Property="TextWrapping" Value="Wrap"/><Setter Property="LineHeight" Value="20"/></Style>
+    <Style x:Key="Heading" TargetType="TextBlock"><Setter Property="FontSize" Value="23"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="VerticalAlignment" Value="Center"/></Style>
+    <Style x:Key="Label" TargetType="TextBlock"><Setter Property="FontSize" Value="16"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="VerticalAlignment" Value="Center"/></Style>
+    <Style TargetType="TextBox">
+      <Setter Property="Background" Value="#292B35"/><Setter Property="Foreground" Value="White"/><Setter Property="CaretBrush" Value="#BDB5FF"/>
+      <Setter Property="VerticalContentAlignment" Value="Center"/><Setter Property="Padding" Value="10,0"/><Setter Property="Height" Value="35"/>
+      <Setter Property="BorderThickness" Value="0"/><Setter Property="SelectionBrush" Value="#8975FA"/>
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="TextBox">
+        <Border Name="box" Background="{TemplateBinding Background}" CornerRadius="9" BorderThickness="1" BorderBrush="#16FFFFFF">
+          <ScrollViewer Name="PART_ContentHost" Margin="{TemplateBinding Padding}" VerticalAlignment="Center"/>
+        </Border>
+        <ControlTemplate.Triggers><Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="box" Property="BorderBrush" Value="#ABA0FF"/></Trigger>
+        <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".42"/></Trigger></ControlTemplate.Triggers>
+      </ControlTemplate></Setter.Value></Setter>
+    </Style>
+    <Style x:Key="PageArea" TargetType="RepeatButton">
+      <Setter Property="Focusable" Value="False"/>
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RepeatButton">
+        <Border Background="Transparent"/>
+      </ControlTemplate></Setter.Value></Setter>
+    </Style>
+    <Style x:Key="Dial" TargetType="Slider">
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="IsMoveToPointEnabled" Value="True"/><Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Minimum" Value="-100"/><Setter Property="Maximum" Value="100"/>
+      <Setter Property="SmallChange" Value="5"/><Setter Property="LargeChange" Value="20"/>
+      <Setter Property="IsSnapToTickEnabled" Value="True"/><Setter Property="TickFrequency" Value="1"/>
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Slider">
+        <Grid Background="Transparent">
+          <Border Background="#41424D" Height="5" CornerRadius="3" Margin="6,0"/>
+          <Track x:Name="PART_Track" VerticalAlignment="Center" Height="28">
+            <Track.DecreaseRepeatButton><RepeatButton Style="{DynamicResource TrackBtn}" Command="Slider.DecreaseLarge" Margin="5,0,-10,0"><RepeatButton.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,0"><GradientStop Color="#897EFE"/><GradientStop Offset="1" Color="#C0BBFF"/></LinearGradientBrush></RepeatButton.Background></RepeatButton></Track.DecreaseRepeatButton>
+            <Track.Thumb><Thumb Width="16" Height="16">
+              <Thumb.Template><ControlTemplate TargetType="Thumb"><Ellipse Name="handle" Fill="#F8F8FC"/><ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="handle" Property="Fill" Value="#D7D3FF"/></Trigger><Trigger Property="IsDragging" Value="True"><Setter TargetName="handle" Property="Fill" Value="#BCB0FF"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Thumb.Template>
+            </Thumb></Track.Thumb>
+            <Track.IncreaseRepeatButton><RepeatButton Style="{DynamicResource TrackBtn}" Command="Slider.IncreaseLarge" Background="Transparent"/></Track.IncreaseRepeatButton>
+          </Track>
+          <Border Name="keyboardCue" Style="{DynamicResource KeyboardRing}" Height="26"/>
+        </Grid>
+        <ControlTemplate.Triggers><Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.4"/></Trigger></ControlTemplate.Triggers>
+      </ControlTemplate></Setter.Value></Setter>
+    </Style>
+  </Grid.Resources>
+  <Grid Name="Flow" Visibility="Collapsed">
+    <Grid.RowDefinitions>
+      <RowDefinition Height="42"/><RowDefinition Height="13"/><RowDefinition Height="224"/>
+      <RowDefinition Height="63"/><RowDefinition Height="124"/>
+    </Grid.RowDefinitions>
+    <TextBlock Style="{StaticResource Heading}" Text="我的声音"/>
+    <Button Name="FlowMore" HorizontalAlignment="Right" VerticalAlignment="Center" Height="34" Padding="13,0" Background="Transparent" BorderThickness="0" Foreground="#D0CEDF"/>
+    <Border Name="FlowHero" Grid.Row="2" Style="{StaticResource Card}" Padding="0" CornerRadius="23" BorderBrush="#22BDB7FB">
+      <Border.Background>
+        <LinearGradientBrush StartPoint="0,0" EndPoint="1,.7">
+          <GradientStop Color="#302F4B"/><GradientStop Color="#25253A" Offset=".47"/><GradientStop Color="#1D1E2D" Offset="1"/>
+        </LinearGradientBrush>
+      </Border.Background>
+      <Grid>
+        <Image Name="Album" IsHitTestVisible="False" Width="419" Height="222" HorizontalAlignment="Right"/>
+        <StackPanel VerticalAlignment="Center" Margin="31,0,0,0" HorizontalAlignment="Left" MaxWidth="450">
+          <StackPanel Orientation="Horizontal">
+            <Ellipse Name="FlowDot" Width="7" Height="7" Margin="0,1,9,0" Fill="#B9B6CF"/>
+            <TextBlock Name="FlowState" FontSize="13.5" FontWeight="SemiBold" Foreground="#CECAEA"/>
+          </StackPanel>
+          <TextBlock Name="FlowTitle" Margin="-1,11,0,0" FontWeight="SemiBold" FontSize="27" TextTrimming="CharacterEllipsis"/>
+          <TextBlock Name="FlowHint" FontSize="14" Foreground="#D1CFE1" Margin="0,8,0,0" TextWrapping="Wrap" LineHeight="21"/>
+          <StackPanel Orientation="Horizontal" Height="39" Margin="0,24,0,0">
+            <Button Name="FlowAction" TabIndex="0" Padding="20,0" Background="#C9C2FF" Foreground="#201B38" FontWeight="SemiBold"/>
+            <Button Name="FlowCompare" TabIndex="1" Padding="16,0" Margin="10,0,0,0" Background="#24C9C2FF" BorderThickness="0" Foreground="#E4E0FC" Visibility="Collapsed" ToolTip="按住鼠标或空格键听原声，松开恢复调音"/>
+          </StackPanel>
+        </StackPanel>
+      </Grid>
+    </Border>
+    <TextBlock Name="FlowLabel" Grid.Row="3" Style="{StaticResource Label}" Margin="1,5,0,0"/>
+    <TextBlock Name="FlowTip" Grid.Row="3" Style="{StaticResource Small}" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,5,2,0"/>
+    <UniformGrid Grid.Row="4" Name="FlowChoices" Columns="4" Rows="1" Margin="-6,0"/>
+    <UniformGrid Grid.Row="4" Name="FlowTools" Columns="3" Rows="1" Margin="-6,0" Visibility="Collapsed">
+      <Button Name="FlowOther" Margin="6,0" Background="#252633">
+        <StackPanel Width="220">
+          <TextBlock Name="FlowOtherName" FontWeight="SemiBold" FontSize="16" Foreground="#CDC5FF"/>
+          <TextBlock Name="FlowOtherHint" Style="{StaticResource Small}" Margin="0,9,0,0"/>
+        </StackPanel>
+      </Button>
+      <Button Name="FlowRoom" Margin="6,0" Background="#1D1E25" AutomationProperties.Name="听音室">
+        <StackPanel Width="220">
+          <TextBlock Text="听音室  ›" FontSize="16" FontWeight="SemiBold"/>
+          <TextBlock Text="试听片段，混合两种风格" Style="{StaticResource Small}" Margin="0,9,0,0"/>
+        </StackPanel>
+      </Button>
+      <Button Name="FlowAdvanced" Margin="6,0" Background="#1D1E25" AutomationProperties.Name="专业均衡">
+        <StackPanel Width="220">
+          <TextBlock Text="专业均衡  ›" FontSize="16" FontWeight="SemiBold"/>
+          <TextBlock Text="调节频段、场景和应用规则" Style="{StaticResource Small}" Margin="0,9,0,0"/>
+        </StackPanel>
+      </Button>
+    </UniformGrid>
+  </Grid>
+  <Grid Name="Room" Visibility="Collapsed">
+    <Grid.RowDefinitions><RowDefinition Height="42"/><RowDefinition Height="14"/><RowDefinition Height="78"/><RowDefinition Height="15"/><RowDefinition Height="116"/><RowDefinition Height="15"/><RowDefinition/></Grid.RowDefinitions>
+    <StackPanel Orientation="Horizontal">
+      <Button Name="RoomHome" Content="‹  返回" Height="34" Background="#2D2C39" Foreground="#D8D2FF" Margin="0,0,12,0" Padding="10,0"/>
+      <TextBlock Style="{StaticResource Heading}" Text="听音室"/>
+      <CheckBox Name="RoomPower" Style="{DynamicResource Switch}" AutomationProperties.Name="使用已保存的调音" Margin="16,0,12,0" VerticalAlignment="Center"/>
+      <TextBlock Name="RoomStatus" Style="{StaticResource Small}" VerticalAlignment="Center" MaxWidth="218" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+    </StackPanel>
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Height="36">
+      <Button Name="RoomAdvanced" Content="专业均衡" Background="Transparent" BorderThickness="0" Foreground="#CCC7EB" Margin="0,0,9,0" ToolTip="精细调节、自动场景、预设与盲听"/>
+      <Button Name="RoomCompare" Content="按住听原声" Width="116" ToolTip="按住鼠标或空格键，松手继续试听"/>
+      <Button Name="RoomApply" Content="应用声音" Width="110" Margin="10,0,0,0" FontWeight="SemiBold" Foreground="#18152A" Background="#BFB6FF"/>
+    </StackPanel>
+    <Border Grid.Row="2" Style="{StaticResource Card}" Padding="17,10">
+      <Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#302D46"/><GradientStop Offset=".55" Color="#242332"/><GradientStop Offset="1" Color="#1D1E26"/></LinearGradientBrush></Border.Background>
+      <Grid>
+        <Grid.ColumnDefinitions><ColumnDefinition Width="64"/><ColumnDefinition Width="181"/><ColumnDefinition/><ColumnDefinition Width="248"/></Grid.ColumnDefinitions>
+        <Button Name="RoomPlay" Width="46" Height="46" HorizontalAlignment="Left" Background="#C8C1FF" Padding="0" AutomationProperties.Name="播放试听片段">
+          <Button.Template><ControlTemplate TargetType="Button"><Grid><Ellipse Name="disc" Fill="{TemplateBinding Background}"/><ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center"/><Border Name="keyboardCue" Style="{DynamicResource KeyboardRing}" CornerRadius="23"/></Grid>
+          <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="disc" Property="Fill" Value="#E3DEFF"/></Trigger><Trigger Property="IsPressed" Value="True"><Setter TargetName="disc" Property="Fill" Value="#A69ADE"/></Trigger><Trigger Property="IsEnabled" Value="False"><Setter TargetName="disc" Property="Opacity" Value=".53"/></Trigger></ControlTemplate.Triggers>
+          </ControlTemplate></Button.Template>
+          <Path Name="RoomGlyph" Fill="#241F39"/>
+        </Button>
+        <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,12,0">
+          <TextBlock Name="ClipTitle" Text="本地片段" FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+          <TextBlock Name="ClipCaption" FontSize="12.5" Foreground="#BDBACF" Margin="0,4,0,0"/>
+        </StackPanel>
+        <Grid Grid.Column="2" Margin="4,0,12,0">
+          <Canvas Name="RoomWave" Width="284" Height="46" VerticalAlignment="Center" HorizontalAlignment="Center" ClipToBounds="True"/>
+          <Slider Name="ClipSeek" Style="{StaticResource Dial}" Minimum="0" TickFrequency=".5" SmallChange="1" ToolTip="选择从哪里开始试听" AutomationProperties.Name="片段起点" Visibility="Collapsed"/>
+        </Grid>
+        <StackPanel Grid.Column="3" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Height="34">
+          <Button Name="RoomClear" Content="清除" Padding="9,0" Background="Transparent" BorderThickness="0" Foreground="#DCD6FF" Visibility="Collapsed"/>
+          <Button Name="RoomReplay" Content="重听" Foreground="#DFDBFF" Background="#393648" Margin="0,0,8,0" Padding="14,0"/>
+          <Button Name="RoomFile" Content="选择音乐" Background="#343440" Padding="15,0"/>
+        </StackPanel>
+      </Grid>
+    </Border>
+    <UniformGrid Name="RoomStyles" Grid.Row="4" Columns="6" Margin="-5,0"/>
+    <Grid Grid.Row="6">
+      <Grid.ColumnDefinitions><ColumnDefinition Width="458"/><ColumnDefinition Width="14"/><ColumnDefinition/></Grid.ColumnDefinitions>
+      <Border Style="{StaticResource Card}" Padding="20,14,20,15">
+        <Grid>
+          <Grid.RowDefinitions><RowDefinition Height="33"/><RowDefinition Height="10"/><RowDefinition/><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
+          <TextBlock Name="RoomHeading" Text="微调" Style="{StaticResource Label}"/>
+          <Button Name="RoomBase" HorizontalAlignment="Right" Background="#2A2A34" FontSize="12.5" Foreground="#D4D0ED" Padding="13,0" Height="30">
+            <StackPanel Orientation="Horizontal">
+              <TextBlock Name="OriginLabel" VerticalAlignment="Center"/>
+              <Path Data="M0 0 L4 4 L8 0" Stroke="#C7C6DA" StrokeThickness="1.35" StrokeLineJoin="Round" VerticalAlignment="Center" Margin="10,2,0,0"/>
+            </StackPanel>
+          </Button>
+          <Grid Grid.Row="2">
+            <TextBlock VerticalAlignment="Center" Text="浓度"/><Slider Name="RoomDepth" Minimum="0" Style="{StaticResource Dial}" Margin="67,0" AutomationProperties.Name="风格浓度"/>
+            <TextBlock Name="RoomPercent" HorizontalAlignment="Right" VerticalAlignment="Center" Foreground="#D1CAFF"/>
+          </Grid>
+          <Grid Grid.Row="3">
+            <TextBlock Name="SoftLabel" VerticalAlignment="Center" Text="柔和"/><Slider Name="RoomLight" Style="{StaticResource Dial}" Margin="67,0" AutomationProperties.Name="柔和到明亮" ToolTip="双击恢复中性"/>
+            <TextBlock Name="BrightLabel" HorizontalAlignment="Right" VerticalAlignment="Center" Text="明亮"/>
+          </Grid>
+          <Grid Grid.Row="4">
+            <TextBlock Name="ThinLabel" VerticalAlignment="Center" Text="轻薄"/><Slider Name="RoomBody" Style="{StaticResource Dial}" Margin="67,0" AutomationProperties.Name="轻薄到饱满" ToolTip="双击恢复中性"/>
+            <TextBlock Name="FullLabel" HorizontalAlignment="Right" VerticalAlignment="Center" Text="饱满"/>
+          </Grid>
+        </Grid>
+      </Border>
+      <Border Grid.Column="2" Style="{StaticResource Card}" Padding="18,14,18,16">
+        <Grid>
+          <Grid.RowDefinitions><RowDefinition Height="33"/><RowDefinition Height="11"/><RowDefinition Height="86"/><RowDefinition/></Grid.RowDefinitions>
+          <TextBlock Text="哪里不舒服？" Style="{StaticResource Label}"/>
+          <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+            <Button Name="RoomUndo" Content="撤销" Padding="10,0" Background="Transparent" BorderThickness="0" Foreground="#C8C2FC" FontSize="13"/>
+            <Button Name="RoomReset" Content="重置" Padding="7,0" Background="Transparent" BorderThickness="0" Foreground="#C8C2FC" FontSize="13"/>
+          </StackPanel>
+          <UniformGrid Grid.Row="2" Name="RoomIssues" Rows="2" Columns="3" Margin="-4,-4"/>
+          <TextBlock Name="RoomTip" Grid.Row="3" VerticalAlignment="Bottom" Style="{StaticResource Small}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+        </Grid>
+      </Border>
+    </Grid>
+  </Grid>
+  <Grid Name="Main">
+    <Grid.RowDefinitions><RowDefinition Height="44"/><RowDefinition Height="16"/><RowDefinition/></Grid.RowDefinitions>
+    <StackPanel Orientation="Horizontal">
+      <Button Name="RoomReturn" Height="34" Background="#2D2C39" Foreground="#D8D2FF" Padding="12,0" Content="‹  听音室" Margin="0,0,14,0"/>
+      <TextBlock Text="专业均衡" Style="{StaticResource Heading}"/>
+      <CheckBox Name="Power" Style="{DynamicResource Switch}" AutomationProperties.Name="启用调音" Margin="17,0,12,0" VerticalAlignment="Center"/>
+      <TextBlock Name="ModeText" VerticalAlignment="Center" Style="{StaticResource Small}" Text="正在读取…"/>
+    </StackPanel>
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+      <Button Name="Library" Content="我的预设" Height="35" Margin="0,0,10,0" Padding="16,0"/>
+      <Button Name="Match" Content="原声对比" Height="35" Padding="16,0" Background="#343048" Foreground="#D7D1FF"/>
+    </StackPanel>
+    <Grid Grid.Row="2">
+      <Grid.ColumnDefinitions><ColumnDefinition Width="511"/><ColumnDefinition Width="16"/><ColumnDefinition/></Grid.ColumnDefinitions>
+      <Border Style="{StaticResource Card}" Padding="20,15,20,18">
+        <Border.Background><LinearGradientBrush StartPoint=".2,0" EndPoint=".25,1"><GradientStop Color="#252434"/><GradientStop Offset=".75" Color="#1C1D23"/></LinearGradientBrush></Border.Background>
+        <Grid>
+          <Grid.RowDefinitions><RowDefinition Height="34"/><RowDefinition Height="202"/><RowDefinition Height="43"/><RowDefinition Height="1"/><RowDefinition Height="16"/><RowDefinition/></Grid.RowDefinitions>
+          <TextBlock Text="个人曲线" Style="{StaticResource Label}"/>
+          <TextBlock Name="Headroom" Style="{StaticResource Small}" VerticalAlignment="Center" HorizontalAlignment="Right" ToolTip="按参考频谱补偿响度，峰值过高时会限制增益"/>
+          <Grid Grid.Row="1" Name="PlotRoot" Margin="0,7,0,1" ClipToBounds="True" Background="Transparent"/>
+          <StackPanel Grid.Row="2" Orientation="Horizontal" VerticalAlignment="Center">
+            <TextBlock Text="频段" Style="{StaticResource Small}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+            <UniformGrid Name="Bands" Columns="8" Width="427" Height="30"/>
+          </StackPanel>
+          <Border Grid.Row="3" Background="#1DFFFFFF" Margin="1,0,1,0"/>
+          <Grid Grid.Row="5">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="124"/><ColumnDefinition Width="124"/><ColumnDefinition Width="105"/><ColumnDefinition/></Grid.ColumnDefinitions>
+            <StackPanel Margin="0,0,12,0"><TextBlock Style="{StaticResource Small}" Text="频率 · Hz"/><TextBox Name="Hz" AutomationProperties.Name="频率 Hz" MaxLength="5" Margin="0,5,0,0"/></StackPanel>
+            <StackPanel Grid.Column="1" Margin="0,0,12,0"><TextBlock Style="{StaticResource Small}" Text="增益 · dB"/><TextBox Name="Db" AutomationProperties.Name="增益 dB" MaxLength="6" Margin="0,5,0,0"/></StackPanel>
+            <StackPanel Grid.Column="2" Margin="0,0,12,0"><TextBlock Style="{StaticResource Small}" Text="带宽 · Q"/><TextBox Name="Q" AutomationProperties.Name="带宽 Q" MaxLength="5" Margin="0,5,0,0"/></StackPanel>
+            <StackPanel Grid.Column="3"><TextBlock Name="Type" Style="{StaticResource Small}" HorizontalAlignment="Center"/>
+              <Button Name="ResetBand" Content="重置此段" Height="35" Margin="0,5,0,0" FontSize="13"/>
+            </StackPanel>
+            <TextBlock Name="PlotHelp" Grid.ColumnSpan="4" IsHitTestVisible="False" VerticalAlignment="Bottom" FontSize="12" Foreground="#AAA9B9" Text="上下拖动圆点调节增益，滚轮微调"/>
+          </Grid>
+        </Grid>
+      </Border>
+      <Grid Grid.Column="2">
+        <Grid.RowDefinitions><RowDefinition Height="173"/><RowDefinition Height="15"/><RowDefinition/></Grid.RowDefinitions>
+        <Border Style="{StaticResource Card}" Padding="19,16,19,17">
+          <Border.Background><LinearGradientBrush EndPoint="1,.6"><GradientStop Color="#252436"/><GradientStop Offset="1" Color="#383151"/></LinearGradientBrush></Border.Background>
+          <Grid>
+            <Canvas Name="Halo" HorizontalAlignment="Right" VerticalAlignment="Top" IsHitTestVisible="False" Width="89" Height="86"/>
+            <StackPanel><TextBlock Style="{StaticResource Label}" Text="找到你的声音" HorizontalAlignment="Left"/>
+              <TextBlock Name="GuideHint" Style="{StaticResource Small}" Margin="0,9,0,0" Foreground="#CBC7DF" Text="先播放熟悉的音乐。&#10;听 4 组对比，选更喜欢的。"/>
+            </StackPanel>
+            <Grid Height="37" VerticalAlignment="Bottom"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="10"/><ColumnDefinition Width="112"/></Grid.ColumnDefinitions>
+              <Button Name="Train" Content="开始调音" Background="#C0B8FF" Foreground="#171528" FontWeight="SemiBold"/>
+              <Button Grid.Column="2" Name="Verify" Content="盲听验证" Background="#493F6A"/>
+            </Grid>
+          </Grid>
+        </Border>
+        <Border Grid.Row="2" Style="{StaticResource Card}">
+          <Grid>
+            <StackPanel>
+              <Grid Height="30">
+                <TextBlock Style="{StaticResource Label}" Text="场景调音" HorizontalAlignment="Left"/>
+                <CheckBox Name="Adapt" Style="{DynamicResource Switch}" HorizontalAlignment="Right" AutomationProperties.Name="自动识别场景"/>
+                <TextBlock Text="自动" Style="{StaticResource Small}" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,55,0"/>
+              </Grid>
+              <UniformGrid Name="Modes" Columns="5" Height="33" Margin="0,15,0,14"/>
+              <TextBlock Name="SceneName" Foreground="#CDC7FF" FontSize="14" TextTrimming="CharacterEllipsis"/>
+              <TextBlock Name="SceneHint" Style="{StaticResource Small}" Margin="0,6,0,0" MaxHeight="41"/>
+            </StackPanel>
+            <Button Name="Learn" Height="35" VerticalAlignment="Bottom" Content="偏好与应用规则   ›" FontSize="13" Background="#2A2B33"/>
+          </Grid>
+        </Border>
+      </Grid>
+    </Grid>
+  </Grid>
+
+  <Grid Name="Sheet" Visibility="Collapsed">
+    <Grid.RowDefinitions><RowDefinition Height="49"/><RowDefinition Height="15"/><RowDefinition/></Grid.RowDefinitions>
+    <StackPanel Orientation="Horizontal">
+      <Button Name="Return" Style="{DynamicResource TitleBtn}" AutomationProperties.Name="返回调音"><Path Data="M9,1 L1,9 L9,17" Stroke="White" StrokeThickness="1.8" StrokeLineJoin="Round"/></Button>
+      <TextBlock Name="PageTitle" Style="{StaticResource Heading}" Margin="10,0,0,0"/>
+    </StackPanel>
+    <TextBlock Name="PageMeta" Style="{StaticResource Small}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+    <Grid Grid.Row="2" Name="ListPage" Visibility="Collapsed">
+      <Grid.ColumnDefinitions><ColumnDefinition Width="479"/><ColumnDefinition Width="16"/><ColumnDefinition/></Grid.ColumnDefinitions>
+      <Border Style="{StaticResource Card}">
+        <Grid>
+          <Grid.RowDefinitions><RowDefinition Height="35"/><RowDefinition Height="12"/><RowDefinition/></Grid.RowDefinitions>
+          <TextBlock Style="{StaticResource Label}" Name="ListTitle"/>
+          <ScrollViewer Grid.Row="2" Name="PageScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <ScrollViewer.Resources>
+              <Style TargetType="ScrollBar">
+                <Setter Property="Width" Value="11"/>
+                <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ScrollBar">
+                  <Track Name="PART_Track" IsDirectionReversed="True" Orientation="Vertical" Margin="1,1,0,1">
+                    <Track.DecreaseRepeatButton><RepeatButton Command="ScrollBar.PageUpCommand" Style="{StaticResource PageArea}"/></Track.DecreaseRepeatButton>
+                    <Track.Thumb><Thumb MinHeight="30">
+                      <Thumb.Template><ControlTemplate TargetType="Thumb">
+                        <Border Background="Transparent"><Border Name="Pill" CornerRadius="4" Background="#505260" Margin="2,0"/></Border>
+                        <ControlTemplate.Triggers>
+                          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Pill" Property="Background" Value="#9995AC"/></Trigger>
+                          <Trigger Property="IsDragging" Value="True"><Setter TargetName="Pill" Property="Background" Value="#BEB6FF"/></Trigger>
+                        </ControlTemplate.Triggers>
+                      </ControlTemplate></Thumb.Template>
+                    </Thumb></Track.Thumb>
+                    <Track.IncreaseRepeatButton><RepeatButton Command="ScrollBar.PageDownCommand" Style="{StaticResource PageArea}"/></Track.IncreaseRepeatButton>
+                  </Track>
+                </ControlTemplate></Setter.Value></Setter>
+              </Style>
+            </ScrollViewer.Resources>
+            <StackPanel Name="Entries"/>
+          </ScrollViewer>
+        </Grid>
+      </Border>
+      <Border Grid.Column="2" Style="{StaticResource Card}" Padding="22">
+        <StackPanel Name="ListActions"/>
+      </Border>
+    </Grid>
+    <Grid Grid.Row="2" Name="ListenPage" Visibility="Collapsed">
+      <Border Style="{StaticResource Card}" Padding="28,20">
+        <Border.Background><RadialGradientBrush RadiusX=".84" RadiusY="1.2" Center=".5,.1" GradientOrigin=".5,.1"><GradientStop Color="#302D49"/><GradientStop Offset="1" Color="#191A21"/></RadialGradientBrush></Border.Background>
+        <Grid>
+          <Grid.RowDefinitions><RowDefinition Height="34"/><RowDefinition Height="47"/><RowDefinition Height="151"/><RowDefinition Height="21"/><RowDefinition Height="51"/><RowDefinition/></Grid.RowDefinitions>
+          <UniformGrid Name="Steps" Columns="8" HorizontalAlignment="Center" Height="5" Width="302"/>
+          <Button Name="TestMode" Style="{DynamicResource Bare}" Padding="6,4" HorizontalAlignment="Left" FontSize="12.5" Foreground="#CCC5FF" Content="切换到 8 轮精调"/>
+          <StackPanel Name="AutoChoice" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+            <TextBlock Style="{StaticResource Small}" VerticalAlignment="Center" Text="自动 A → B" Margin="0,0,10,0"/>
+            <CheckBox Name="AutoPair" IsChecked="True" VerticalAlignment="Center" AutomationProperties.Name="每轮自动试听 A 和 B" Style="{DynamicResource Switch}"/>
+          </StackPanel>
+          <TextBlock Grid.Row="1" Name="Question" FontSize="18" HorizontalAlignment="Center" FontWeight="Medium"/>
+          <UniformGrid Grid.Row="2" Columns="2" Width="616" HorizontalAlignment="Center">
+            <Button Name="ListenA" AutomationProperties.Name="试听 A" Margin="6,0" Padding="0">
+              <Grid Width="287" Height="140"><Canvas Name="WavesA" Width="280" Height="91" VerticalAlignment="Top" IsHitTestVisible="False"/><TextBlock Name="ALabel" FontSize="16" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,17"/></Grid>
+            </Button>
+            <Button Name="ListenB" AutomationProperties.Name="试听 B" Margin="6,0" Padding="0">
+              <Grid Width="287" Height="140"><Canvas Name="WavesB" Width="280" Height="91" VerticalAlignment="Top" IsHitTestVisible="False"/><TextBlock Name="BLabel" FontSize="16" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,17"/></Grid>
+            </Button>
+          </UniformGrid>
+          <UniformGrid Grid.Row="4" Width="502" Columns="3" HorizontalAlignment="Center" Name="Choices">
+            <Button Name="VoteA" Content="更喜欢 A" Margin="5,5"/>
+            <Button Name="Tie" Content="没偏好" Margin="5,5"/>
+            <Button Name="VoteB" Content="更喜欢 B" Margin="5,5"/>
+          </UniformGrid>
+          <Button Grid.Row="4" Name="EndCompare" HorizontalAlignment="Center" Content="结束对比" Width="160" Height="40" Background="#BDB5FF" Foreground="#171528"/>
+          <Button Grid.Row="5" Name="Previous" HorizontalAlignment="Left" Style="{DynamicResource Bare}" Padding="10,6" Content="‹   上一轮" Foreground="#C8C5DC"/>
+          <TextBlock Grid.Row="5" Name="Note" Style="{StaticResource Small}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+        </Grid>
+      </Border>
+    </Grid>
+    <Grid Grid.Row="2" Name="Finish" Visibility="Collapsed">
+      <Border Style="{StaticResource Card}" Padding="40,24">
+        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+          <TextBlock Name="ResultTitle" Style="{StaticResource Heading}" HorizontalAlignment="Center"/>
+          <TextBlock Name="ResultHint" Style="{StaticResource Small}" TextAlignment="Center" HorizontalAlignment="Center" Margin="0,12,0,15" MaxWidth="615"/>
+          <UniformGrid Name="Strength" Visibility="Collapsed" Columns="3" Height="32" Width="228" HorizontalAlignment="Center" Margin="0,0,0,6"/>
+          <Grid Name="Summary" Width="580" Height="154"/>
+          <StackPanel Name="ResultActions" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,22,0,0"/>
+        </StackPanel>
+      </Border>
+    </Grid>
+  </Grid>
+  <Border Name="Loading" Background="#FC111216" CornerRadius="14"><TextBlock Name="WaitText" Text="正在读取调音设置…" Style="{StaticResource Small}" VerticalAlignment="Center" HorizontalAlignment="Center"/></Border>
+</Grid>
