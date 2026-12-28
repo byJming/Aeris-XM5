@@ -25,6 +25,7 @@ namespace Aeris
                 var row=(CheckBox)root.FindName("Protect");
                 var guard=(CheckBox)root.FindName("Guard");
                 var shade=(Grid)root.FindName("Shade");
+                shell.VerifyWelcome();
                 shell.Apply(state);
                 Capture(shell,"streaming");
                 shell.ShowTone(true);

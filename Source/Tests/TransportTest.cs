@@ -52,6 +52,28 @@ namespace Aeris
                 int h = (int)Math.Ceiling(body.ActualHeight*scale);
                 var bitmap = new RenderTargetBitmap(w, h, 96*scale, 96*scale, PixelFormats.Pbgra32);
                 bitmap.Render(body);
+                var corners = new byte[4];
+                foreach (int x in new[] { 1, w-2 })
+                foreach (int y in new[] { 1, h-2 })
+                {
+                    bitmap.CopyPixels(new Int32Rect(x,y,1,1), corners, 4, 0);
+                    if (corners[3] != 0) throw new InvalidOperationException("Opaque flyout corner.");
+                }
+                // Read the composite, not just the ellipse's own layout.
+                // A negative margin used to cut off 3 DIP of the left arc.
+                var signal = (FrameworkElement)body.FindName("PlaybackState");
+                var origin = signal.TranslatePoint(new Point(18,18),body);
+                int Blue(double offset)
+                {
+                    int px = (int)Math.Floor((origin.X + offset)*scale);
+                    int py = (int)Math.Floor(origin.Y*scale);
+                    bitmap.CopyPixels(new Int32Rect(px,py,1,1), corners, 4, 0);
+                    return corners[0];
+                }
+                int west = Blue(-16.5) - Blue(-20), east = Blue(16.5) - Blue(20);
+                Record("{0} {1:F0}% badge left +{2} right +{3}", icon, scale*100, west, east);
+                if (west < 8 || east < 8 || Math.Abs(west-east)>4)
+                    throw new InvalidOperationException("Playback indicator clipped.");
                 var rect = new Int32Rect((int)Math.Floor((center.X-10)*scale),
                     (int)Math.Floor((center.Y-10)*scale), (int)(20*scale), (int)(20*scale));
                 var pixels = new byte[rect.Width*rect.Height*4];

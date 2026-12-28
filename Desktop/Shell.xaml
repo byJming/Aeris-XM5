@@ -98,6 +98,63 @@
         <ControlTemplate TargetType="RepeatButton"><Grid Background="Transparent"><Border Height="5" CornerRadius="3" Background="{TemplateBinding Background}"/></Grid></ControlTemplate>
       </Setter.Value></Setter>
     </Style>
+    <!-- Load only for an unpaired first launch or when requested in settings. -->
+    <DataTemplate x:Key="WelcomePage">
+      <Grid>
+        <Grid Height="39" VerticalAlignment="Top">
+          <TextBlock Text="首次连接" FontSize="22" FontWeight="SemiBold" VerticalAlignment="Center"/>
+          <Button Name="GuideBack" HorizontalAlignment="Right" Height="34" Style="{StaticResource Bare}" Padding="12,3" Foreground="{StaticResource Accent}" Content="跳过"/>
+        </Grid>
+        <Border VerticalAlignment="Top" Margin="0,52,0,0" CornerRadius="18" Background="#29241F" BorderBrush="#35E9BC80" BorderThickness="1" Padding="18,15">
+          <StackPanel>
+            <StackPanel Orientation="Horizontal">
+              <Path Width="19" Height="19" Data="M9.5,1.5 L17.5,16 Q18.2,17.5 16.5,17.5 H2.5 Q.8,17.5 1.5,16 Z M9.5,7 V11 M9.5,14 V14.2"
+                    Stroke="#F3C888" StrokeThickness="1.6" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Margin="0,0,10,0"/>
+              <TextBlock Text="先准备好有线键鼠或触控板" FontSize="15" FontWeight="SemiBold" Foreground="#F3C888"/>
+            </StackPanel>
+            <TextBlock Text="Aeris 将独占所选适配器，连在它上面的蓝牙设备会断开。&#x0A;建议为耳机单独准备一个 USB 蓝牙适配器。"
+                       Foreground="#DED3C6" TextWrapping="Wrap" LineHeight="22" Margin="0,7,0,0"/>
+          </StackPanel>
+        </Border>
+        <Grid Margin="2,176,0,0" Height="234" VerticalAlignment="Top">
+          <Grid.RowDefinitions><RowDefinition/><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
+          <Grid.Resources>
+            <Style x:Key="Step" TargetType="Border">
+              <Setter Property="CornerRadius" Value="14"/><Setter Property="Background" Value="#332F4B"/>
+              <Setter Property="Width" Value="28"/><Setter Property="Height" Value="28"/>
+              <Setter Property="HorizontalAlignment" Value="Left"/><Setter Property="VerticalAlignment" Value="Top"/>
+              <Setter Property="TextElement.Foreground" Value="#CEC8FF"/><Setter Property="TextElement.FontWeight" Value="SemiBold"/>
+            </Style>
+            <Style x:Key="StepHint" TargetType="TextBlock" BasedOn="{StaticResource Caption}">
+              <Setter Property="TextWrapping" Value="Wrap"/><Setter Property="LineHeight" Value="21"/>
+              <Setter Property="Margin" Value="0,4,0,0"/><Setter Property="Foreground" Value="#BABBC8"/>
+            </Style>
+          </Grid.Resources>
+          <Border Width="1" HorizontalAlignment="Left" Margin="14,28,0,50" Grid.RowSpan="3" Background="#39364C"/>
+          <Border Style="{StaticResource Step}"><TextBlock Text="1" VerticalAlignment="Center" HorizontalAlignment="Center"/></Border>
+          <StackPanel Margin="42,2,0,0">
+            <TextBlock Text="选择蓝牙适配器" FontSize="15" FontWeight="SemiBold"/>
+            <TextBlock Style="{StaticResource StepHint}" Text="点「配对耳机」，核对适配器。若显示「Windows 蓝牙」，&#x0A;点「使用 WinUSB」并授权，再重新选中它。"/>
+          </StackPanel>
+          <Border Grid.Row="1" Style="{StaticResource Step}"><TextBlock Text="2" VerticalAlignment="Center" HorizontalAlignment="Center"/></Border>
+          <StackPanel Grid.Row="1" Margin="42,2,0,0">
+            <TextBlock Text="让耳机进入配对模式" FontSize="15" FontWeight="SemiBold"/>
+            <TextBlock Style="{StaticResource StepHint}" Text="耳机关机后长按电源键，听到配对提示再点「搜索耳机」。&#x0A;选中自己的 WH-1000XM5，点「配对并连接」。"/>
+          </StackPanel>
+          <Border Grid.Row="2" Style="{StaticResource Step}"><TextBlock Text="3" VerticalAlignment="Center" HorizontalAlignment="Center"/></Border>
+          <StackPanel Grid.Row="2" Margin="42,2,0,0">
+            <TextBlock Text="检查外放保护，调低耳机音量再播放" FontSize="15" FontWeight="SemiBold"/>
+            <TextBlock Style="{StaticResource StepHint}" Text="开启保护后，断开耳机仍会保持静音。需要外放时，&#x0A;先暂停播放、断开耳机，再手动解除 Windows 静音。"/>
+          </StackPanel>
+        </Grid>
+        <Border VerticalAlignment="Bottom" BorderThickness="0,1,0,0" BorderBrush="#21FFFFFF" Padding="0,11,0,2">
+          <StackPanel>
+            <TextBlock Style="{StaticResource Caption}"><Run Foreground="#ADDFFF" Text="连接后　"/>鼠标停在屏幕顶部的短线上，即可调音量、切歌。</TextBlock>
+            <TextBlock Style="{StaticResource Caption}" Margin="0,5,0,0"><Run Foreground="#D2D2DF" Text="卸载前　"/>到「设置 → 配对耳机与恢复 Windows 蓝牙」恢复驱动。</TextBlock>
+          </StackPanel>
+        </Border>
+      </Grid>
+    </DataTemplate>
     <!-- Create this page only when its row is opened. -->
     <DataTemplate x:Key="FlyoutPage">
       <Grid>
@@ -271,6 +328,8 @@
         <Button Name="Back" AutomationProperties.Name="返回" ToolTip="返回" Style="{StaticResource TitleBtn}" Width="32" Margin="-6,0,8,0"><Path Data="M8,1 L1,8 L8,15" Stroke="White" StrokeThickness="1.8" StrokeLineJoin="Round"/></Button>
         <TextBlock FontSize="22" Text="设置" FontWeight="SemiBold" VerticalAlignment="Center"/>
       </StackPanel>
+      <Button Name="GuideBtn" HorizontalAlignment="Right" VerticalAlignment="Top" Height="34" Margin="0,3,0,0"
+              Style="{StaticResource Bare}" Padding="10,3" Foreground="{StaticResource Accent}" Content="使用指南"/>
       <Border Margin="0,49,0,0" Height="180" VerticalAlignment="Top" CornerRadius="18" Background="#1E1F25" BorderBrush="#12FFFFFF" BorderThickness="1" Padding="18,0">
         <UniformGrid Rows="3">
           <Grid>
@@ -319,11 +378,12 @@
         </Grid>
       </Button>
       <Grid Height="30" VerticalAlignment="Bottom">
-        <TextBlock VerticalAlignment="Center" Text="Aeris   1.6.1 Preview 1    ·    BlueCaster" Style="{StaticResource Caption}"/>
+        <TextBlock VerticalAlignment="Center" Text="Aeris   1.7.0    ·    BlueCaster" Style="{StaticResource Caption}"/>
         <Button Name="Quit" HorizontalAlignment="Right" Style="{StaticResource Bare}" Padding="6,3" Foreground="#C4C4D1" FontSize="13" Content="退出 Aeris"/>
       </Grid>
     </Grid>
     <Grid Name="FlyoutPrefs" Visibility="Collapsed"/>
+    <Grid Name="Welcome" Visibility="Collapsed"/>
   </Grid>
   <Grid Name="ToneHost" Background="#111216" Margin="0,64,0,0" Visibility="Collapsed"/>
   <Border Name="Toast" Visibility="Collapsed" CornerRadius="14" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,61,0,0" Padding="16,10" Background="#FC333542" BorderThickness="1" BorderBrush="#33FFFFFF" IsHitTestVisible="False">

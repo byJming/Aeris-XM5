@@ -10,8 +10,8 @@ using System.Windows.Threading;
 [assembly: AssemblyDescription("WH-1000XM5 · LDAC")]
 [assembly: AssemblyProduct("Aeris")]
 [assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyFileVersion("1.6.1.1")]
-[assembly: AssemblyInformationalVersion("1.6.1-preview.1")]
+[assembly: AssemblyFileVersion("1.7.0.0")]
+[assembly: AssemblyInformationalVersion("1.7.0")]
 
 namespace Aeris
 {

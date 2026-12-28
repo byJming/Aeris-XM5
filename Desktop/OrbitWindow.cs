@@ -28,7 +28,6 @@ namespace Aeris
         readonly DispatcherTimer hover = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(220) };
         readonly bool animate = SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast;
         FlyoutMedia media;
-        OrbitGlass glass;
         bool settled;
         internal bool IsPrompt => automatic;
         readonly DispatcherTimer guard = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(600) };
@@ -57,7 +56,7 @@ namespace Aeris
 
             var assembly = Assembly.GetExecutingAssembly();
             using (var source = assembly.GetManifestResourceStream("Orbit")) body = (Grid)XamlReader.Load(source);
-            Element<Image>("Product").Source = Artwork.Headset();
+            Element<Image>("Product").Source = Artwork.Headset(180);
             Width = body.Width + 2 * Pad;
             Height = body.Height + 2 * Pad;
             var panel = new Grid { Margin = new Thickness(Pad), VerticalAlignment = VerticalAlignment.Top, RenderTransform = slide };
@@ -71,13 +70,6 @@ namespace Aeris
                     Effect = new DropShadowEffect { ShadowDepth = 7, Direction = 270, BlurRadius = 24,
                                                     Opacity = .78, Color = Color.FromRgb(3,14,29) }
                 });
-            if (!SystemParameters.HighContrast && !OrbitGlass.Enabled())
-            {
-                var matte = ((LinearGradientBrush)Element<Border>("Glass").Background).Clone();
-                foreach (var stop in matte.GradientStops)
-                    stop.Color = Color.FromRgb(stop.Color.R, stop.Color.G, stop.Color.B);
-                Element<Border>("Glass").Background = matte;
-            }
             panel.Children.Add(body);
             Content = panel;
             PrepareMotion();
@@ -132,9 +124,9 @@ namespace Aeris
                 if (OrbitScreen.Quiet() && !volume.IsMouseCaptureWithin) Dismiss(true);
             };
             SourceInitialized += (_, __) => { OrbitScreen.Attach(this, body, Place, Interactive); Place(); };
-            body.SizeChanged += (_, __) => RefreshGlass();
+            Element<Grid>("PlayingSignal").IsVisibleChanged += (_, __) => AnimateSignal();
             Closed += (_, __) => {
-                glass?.Dispose();
+                StopSignal();
                 closed = true;
                 guard.Stop();
                 hover.Stop();
@@ -149,25 +141,6 @@ namespace Aeris
         {
             if (closed) return;
             OrbitScreen.Place(this, ref monitor, Pad, docked);
-            RefreshGlass();
-        }
-
-        void RefreshGlass()
-        {
-            if (closed || fading || !settled || !IsVisible) return;
-            var face = Element<Border>("Glass");
-            try
-            {
-                if (OrbitGlass.Enabled())
-                {
-                    if (glass == null) glass = new OrbitGlass();
-                    if (glass.Place(this, body)) { face.Opacity = .87; return; }
-                }
-            }
-            catch (Exception) { /* The tint is independent of DWM support. */ }
-            glass?.Dispose();
-            glass = null;
-            face.Opacity = 1;
         }
 
         void Arm(int ms)
@@ -332,7 +305,11 @@ namespace Aeris
             artist.Visibility = string.IsNullOrWhiteSpace(item.Artist) ? Visibility.Collapsed : Visibility.Visible;
             Element<Button>("Previous").IsEnabled = item.CanPrevious;
             Element<Button>("Next").IsEnabled = item.CanNext;
+            Element<Grid>("PlayingSignal").Visibility = item.Playing ? Visibility.Visible : Visibility.Collapsed;
+            Element<Grid>("PausedSignal").Visibility = item.Playing ? Visibility.Collapsed : Visibility.Visible;
+            AutomationProperties.SetName(Element<Grid>("PlaybackState"), item.Playing ? "正在播放" : "已暂停");
             var toggle = Element<Button>("Toggle");
+            toggle.Background = (Brush)body.Resources[item.Playing ? "PlayingFill" : "PausedFill"];
             toggle.IsEnabled = item.CanToggle;
             AutomationProperties.SetName(toggle, item.Playing ? "暂停" : "播放");
             var icon = Element<Path>("Play");

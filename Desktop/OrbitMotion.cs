@@ -3,7 +3,6 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
-using System.Windows.Threading;
 
 namespace Aeris
 {
@@ -17,7 +16,7 @@ namespace Aeris
         static DependencyProperty Phase(string name) => DependencyProperty.Register(name, typeof(double),
             typeof(OrbitWindow), new PropertyMetadata(0d, (o,e) => ((OrbitWindow)o).DrawPose()));
 
-        Border face, rim, glint, shadow;
+        Border face, glint, shadow;
         Canvas header;
         Grid row;
         readonly RectangleGeometry headerClip = new RectangleGeometry();
@@ -31,7 +30,6 @@ namespace Aeris
         void PrepareMotion()
         {
             face = Element<Border>("Glass");
-            rim = Element<Border>("Rim");
             glint = Element<Border>("Glint");
             header = Element<Canvas>("Header");
             row = Element<Grid>("Media");
@@ -75,9 +73,9 @@ namespace Aeris
             double top = docked ? 14*shape : 44;
             double bottom = docked ? 5 + 34*shape : 44;
             var radius = new CornerRadius(top,top,bottom,bottom);
-            face.CornerRadius = rim.CornerRadius = radius;
-            face.Width = rim.Width = widthNow;
-            face.Height = rim.Height = heightNow;
+            face.CornerRadius = radius;
+            face.Width = widthNow;
+            face.Height = heightNow;
             if (shadow != null)
             {
                 shadow.Width = widthNow-2;
@@ -96,7 +94,7 @@ namespace Aeris
             headerClip.RadiusX = headerClip.RadiusY = Math.Min(bottom, heightNow/2);
             header.IsHitTestVisible = !fading && p >= .52;
             rowOffset.Y = -6*(1-details);
-            rowClip.Rect = new Rect(0,-rowOffset.Y,336,Math.Max(0,heightNow-82));
+            rowClip.Rect = new Rect(0,-rowOffset.Y,340,Math.Max(0,heightNow-82));
             // Let the rounded lower corners clear the transport buttons
             // before revealing them, even if metadata arrived mid-entrance.
             row.Opacity = intro * details * Smooth((heightNow-119)/29);
@@ -139,19 +137,41 @@ namespace Aeris
             BeginAnimation(property, motion);
         }
 
-        void NoGlass()
+        // SMTC reports transport state, not amplitude. Animate only while
+        // the live signal is on screen. No timers or audio capture are needed.
+        void StopSignal()
         {
-            settled = false;
-            glass?.Dispose();
-            glass = null;
-            face.Opacity = 1;
+            foreach (Border bar in Element<StackPanel>("Wave").Children)
+                if (bar.RenderTransform is ScaleTransform scale)
+                    scale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+        }
+
+        void AnimateSignal()
+        {
+            StopSignal();
+            if (closed || !animate || !Element<Grid>("PlayingSignal").IsVisible) return;
+            int i = 0;
+            foreach (Border bar in Element<StackPanel>("Wave").Children)
+            {
+                var scale = new ScaleTransform();
+                bar.RenderTransform = scale;
+                double from = (i % 2 == 0) ? .56 : 1.28;
+                double to = (i % 2 == 0) ? 1.05 : .46;
+                var beat = new DoubleAnimation(from, to, TimeSpan.FromMilliseconds(310 + (i*83)%210))
+                {
+                    EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut },
+                    AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever
+                };
+                Timeline.SetDesiredFrameRate(beat, 24);
+                scale.BeginAnimation(ScaleTransform.ScaleYProperty, beat);
+                ++i;
+            }
         }
 
         void FinishMotion()
         {
             if (closed || fading || reshaping || (double)GetValue(Aperture)<.999) return;
             settled = true;
-            Dispatcher.BeginInvoke(new Action(RefreshGlass), DispatcherPriority.Loaded);
         }
 
         void Reveal()
@@ -164,7 +184,7 @@ namespace Aeris
 
         void Retract()
         {
-            NoGlass();
+            settled = false;
             int revision = ++entryRevision;
             MovePhase(Aperture,0,docked ? 280 : 220,() => {
                 if (revision == entryRevision && fading) Close();
@@ -176,7 +196,7 @@ namespace Aeris
             int revision = ++mediaRevision;
             expanded = show;
             reshaping = true;
-            NoGlass();
+            settled = false;
             // Allocate the final HWND once. Only the face moves; the first
             // row stays anchored and never jumps when a player comes or goes.
             if (show)

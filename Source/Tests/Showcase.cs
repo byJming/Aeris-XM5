@@ -15,14 +15,21 @@ namespace Aeris
         {
             var app=new Application();
             var shell=new Shell(true);
-            shell.Apply(new Headset{Online=true,State="streaming",Volume=40,Battery=80,Bitrate=990,
-                Rate=48000,Bits=24,Channels=2,Codec="LDAC",GuardAvailable=true,MuteOutput=true,Quality="abr"});
-            shell.ShowTone(true);
             shell.ShowActivated=false; shell.ShowInTaskbar=false;
             shell.WindowStartupLocation=WindowStartupLocation.Manual;
             shell.Left=-4000; shell.Top=-4000;
             shell.ContentRendered+=(_,__) => {
                 var root=(Grid)((Viewbox)shell.Content).Child;
+                shell.Apply(new Headset { Online=true, State="idle", NeedsPairing=true, GuardAvailable=true, MuteOutput=true });
+                var guide=(Grid)root.FindName("Welcome");
+                if(!guide.IsVisible || ((TextBlock)root.FindName("ConnectLabel")).Text!="配对耳机" ||
+                    ((CheckBox)root.FindName("Protect")).IsEnabled) throw new InvalidOperationException("First run");
+                Capture("welcome");
+                ((Button)((Grid)guide.Children[0]).FindName("GuideBack")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Capture("first");
+                shell.Apply(new Headset{Online=true,State="streaming",Volume=40,Battery=80,Bitrate=990,
+                    Rate=48000,Bits=24,Channels=2,Codec="LDAC",GuardAvailable=true,MuteOutput=true,Quality="abr"});
+                shell.ShowTone(true);
                 var studio=shell.studio;
                 void Click(string id){
                     var b=studio.Get<Button>(id);
@@ -55,10 +62,6 @@ namespace Aeris
                     throw new InvalidOperationException("Flyout settings");
                 Capture("flyout-settings");
                 shell.Page(false);
-                shell.Apply(new Headset { Online=true, State="idle", NeedsPairing=true, GuardAvailable=true, MuteOutput=true });
-                if (((TextBlock)root.FindName("ConnectLabel")).Text!="配对耳机" ||
-                    ((CheckBox)root.FindName("Protect")).IsEnabled) throw new InvalidOperationException("First run");
-                Capture("first");
                 var window = new Pairing(null) { ShowActivated=false, ShowInTaskbar=false,
                     WindowStartupLocation=WindowStartupLocation.Manual, Left=-4000, Top=-4000 };
                 window.Show();

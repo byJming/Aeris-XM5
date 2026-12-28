@@ -1,12 +1,12 @@
 # 许可与第三方组件
 
-Aeris 的桌面窗口、脚本、自绘图形和新增代码使用 [MIT](LICENSE) 许可。内置的 8 秒器乐《微光》是为本项目生成的原创试听片段。界面截图和无声动画使用自绘图形、模拟的耳机与媒体状态。名称 Sony、WH-1000XM5 和 LDAC 用于说明兼容目标，不代表官方认证或背书。
+Aeris 的桌面窗口、脚本、自绘图形和新增代码使用 [MIT](LICENSE) 许可。内置的 8 秒器乐《微光》是为本项目生成的原创试听片段。耳机示意图由 AI 根据文字描述生成，未使用厂商或零售商产品照片。截图和无声演示使用本项目界面与模拟设备、媒体状态。名称 Sony、WH-1000XM5 和 LDAC 用于说明兼容目标，不代表官方认证或背书。
 
 ## 上游与源码
 
 蓝牙核心和驱动助手基于 Seiya Funaoka 的 [BlueCaster v3.2.0-beta.1](https://github.com/SeiyaFunaokaJP/BlueCaster/tree/c3637d1f645662200b4699cdb5f8833b3dae2eb5)，固定提交 `c3637d1f645662200b4699cdb5f8833b3dae2eb5`。上游提供 Apache-2.0 或 MIT 选项，本项目选用 [MIT](LICENSES/BlueCaster-MIT.txt)。
 
-[Aeris 的源码及补丁](https://github.com/byJming/Aeris-XM5/tree/v1.6.1-preview.1)保留在同一发布标签下。[构建说明](BUILD-notes.md)记录如何取回固定的上游代码和子模块，应用补丁并重新编译。修改包括托盘、首次配对配置、实例隔离、IPC、连接、外放保护、场景判断、试听、滤波及悬浮窗的通知和音量控制。
+[Aeris 源码库](https://github.com/byJming/Aeris-XM5)包含桌面程序、安装程序和核心补丁。[构建说明](BUILD-notes.md)记录如何取回固定的上游代码和子模块，应用补丁并重新编译。修改包括托盘、首次配对配置、实例隔离、IPC、连接、外放保护、场景判断、试听、滤波及悬浮窗的通知和音量控制。
 
 ## Windows 包
 

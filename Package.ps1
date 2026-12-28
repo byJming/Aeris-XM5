@@ -1,12 +1,10 @@
 #requires -Version 7.0
 # Keep the archive independent of the user's working tree, profiles and logs.
 $ErrorActionPreference = 'Stop'
-$version = '1.6.1-preview.1'
+$version = '1.7.0'
 $stem = "Aeris-$version-Windows-x64"
 $output = Join-Path $PSScriptRoot ".build\Release\$version"
-$archive = Join-Path $output "$stem.zip"
-$checksum = Join-Path $output 'SHA256SUMS.txt'
-if ((Test-Path -LiteralPath $archive) -or (Test-Path -LiteralPath $checksum)) {
+if (Test-Path -LiteralPath $output) {
     throw '已有同版本的发布文件。请先另存。'
 }
 
@@ -19,7 +17,7 @@ $files += @('Apache-2.0.txt','aptx-adaptive-LICENSE.txt','BTstack-LICENSE.txt',
     'lhdcv5-enc-LICENSE.txt','liblc3-LICENSE.txt','libldac-LICENSE.txt','libldac-NOTICE.txt',
     'micro-ecc-LICENSE.txt','opus-COPYING.txt','rust-crates.txt','ssc-enc-LICENSE.txt',
     'THIRD_PARTY_LICENSES.md') | ForEach-Object { "LICENSES/third-party/$_" }
-$files += @('device','auto','room','start','pairing','equalizer','flyout-settings','edge') | ForEach-Object { "docs/$_.png" }
+$files += @('device','auto','room','start','welcome','setup','pairing','equalizer','flyout-settings','edge') | ForEach-Object { "docs/$_.png" }
 $files += 'docs/edge.webp'
 foreach ($file in $files) {
     $source = Get-Item -LiteralPath (Join-Path $PSScriptRoot $file)
@@ -36,7 +34,11 @@ foreach ($name in 'bluecaster-core.exe','bluecaster-driver.exe') {
     }
 }
 
-[void][IO.Directory]::CreateDirectory($output)
+# Publish both artifacts together, never a partial set.
+$staging = "$output-" + [guid]::NewGuid().ToString('N')
+[void][IO.Directory]::CreateDirectory($staging)
+$archive = Join-Path $staging "$stem.zip"
+$setup = Join-Path $staging "$stem-Setup.exe"
 $zip = [IO.Compression.ZipFile]::Open($archive,'Create')
 try {
     foreach ($file in $files) {
@@ -44,6 +46,14 @@ try {
         [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,$path,"Aeris/$file",'Optimal')
     }
 } finally { $zip.Dispose() }
-$hash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
-Set-Content -LiteralPath $checksum -Value "$hash  $stem.zip" -Encoding ascii
-Get-Item -LiteralPath $archive,$checksum | Select-Object Name,Length
+& "$PSScriptRoot\Installer\Build.ps1" -Archive $archive -Destination $setup
+if ((Get-Item -LiteralPath $setup).VersionInfo.ProductVersion -ne $version) {
+    throw '安装程序版本不匹配。'
+}
+$checksums = foreach ($item in Get-Item -LiteralPath $archive,$setup) {
+    $hash = (Get-FileHash -LiteralPath $item.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+    "$hash  $($item.Name)"
+}
+Set-Content -LiteralPath "$staging\SHA256SUMS.txt" -Value $checksums -Encoding ascii
+[IO.Directory]::Move($staging, $output)
+Get-ChildItem -LiteralPath $output | Select-Object Name,Length

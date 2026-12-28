@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
+using System.Windows.Media;
 
 namespace Aeris
 {
@@ -73,10 +74,6 @@ namespace Aeris
                     dock.X==pos.X && Math.Abs(dock.Y+312+26*scale)<.6, "left monitor "+scale);
             }
 
-            // Ask DWM for a hidden 1px surface without modifying user settings.
-            using (var glass = new OrbitGlass())
-                File.AppendAllText(Log, "System effects allowed = "+OrbitGlass.Enabled()+
-                    ", hidden transient backdrop accepted = "+glass.Prepare()+Environment.NewLine);
             var writes = new List<int>();
             var slow = new TaskCompletionSource<bool>();
             var player = new Player { Item = new MediaInfo { Title="微光", Artist="Aeris · 试听片段",
@@ -103,6 +100,11 @@ namespace Aeris
             await Task.Delay(365);
             Check(root.ActualHeight==154 && Get<TextBlock>("TrackTitle").Text=="微光","expanded 388x154");
             TransportTest.Verify(root,true);
+            var firstBar = (Border)Get<StackPanel>("Wave").Children[0];
+            var scaleY = firstBar.RenderTransform as ScaleTransform;
+            bool motion = SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast;
+            Check(Get<Grid>("PlayingSignal").IsVisible && !Get<Grid>("PausedSignal").IsVisible &&
+                  (scaleY?.HasAnimatedProperties == true) == motion, "visible playing signal respects reduced motion");
             Click("Toggle");
             await Until(()=>player.Last=="toggle", "playback routed through session");
             player.Publish(new MediaInfo { Title="长曲名 Long title with a long subtitle that must be trimmed at the controls",
@@ -110,6 +112,8 @@ namespace Aeris
             await Until(()=>!Get<Button>("Next").IsEnabled && !Get<Button>("Previous").IsEnabled, "unsupported controls disabled");
             await Task.Delay(245);
             TransportTest.Verify(root,false);
+            Check(!Get<Grid>("PlayingSignal").IsVisible && Get<Grid>("PausedSignal").IsVisible &&
+                  scaleY?.HasAnimatedProperties != true, "paused signal static, playing clock released");
             player.Publish(new MediaInfo());
             await Until(()=>root.ActualHeight==88,"empty session, compact");
             player.Publish(new MediaInfo { Title="新曲目", CanToggle=true });

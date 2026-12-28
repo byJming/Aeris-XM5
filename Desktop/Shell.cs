@@ -55,7 +55,7 @@ namespace Aeris
         static Stream Resource(string key) => Assembly.GetExecutingAssembly().GetManifestResourceStream(key);
         bool Active => last.Online && last.State == "streaming";
         bool Connecting => last.Online && (last.State == "connecting" || last.State == "reconnecting");
-        bool Settings => flyoutOpen || Get<Grid>("Prefs").IsVisible;
+        bool Settings => welcomeFromSettings || flyoutOpen || Get<Grid>("Prefs").IsVisible;
 
         public Shell(bool preview = false)
         {
@@ -115,6 +115,8 @@ namespace Aeris
             Btn("DeviceTab").Click += (_,__) => {ShowTone(false);Page(false);};
             Btn("Back").Click += (_,__) => Page(false);
             Btn("PairingBtn").Click += (_,__) => OpenPairing();
+            Btn("GuideBtn").Click += (_,__) => ShowWelcome(true);
+            if (!preview) welcomeMarker=Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,@"..\Data\welcome.seen"));
             Btn("FlyoutPrefsBtn").Click += (_,__) => OpenFlyoutPage();
             foreach (var control in new[]{protect,guardSwitch})
             {
@@ -317,6 +319,7 @@ namespace Aeris
                 if(previous.Volume!=state.Volume)RefreshVolume();
                 return;
             }
+            bool firstSnapshot=last.Online && !readyOnce;
             if(last.Online)
             {
                 readyOnce=true;
@@ -329,6 +332,9 @@ namespace Aeris
                 startupPending=false;
             }
             Refresh();
+            if(firstSnapshot && WaitingForPairing && !toneTab && Get<Grid>("Home").Visibility==Visibility.Visible &&
+                !File.Exists(welcomeMarker))ShowWelcome(false);
+            else if(WelcomeVisible && !welcomeFromSettings && !WaitingForPairing)Page(false);
         }
         internal void StartFailed(string message)
         {
@@ -376,7 +382,7 @@ namespace Aeris
             bool captureError=error && last.Message=="error.audio_capture_start";
             string state=captureError?"音频未就绪":starting?"正在启动":offline?"核心未运行":Active?"已连接":waiting?(last.Message=="status.connecting_retry"?"正在重试…":"正在连接"):
                 error?"连接失败":noAnswer||(last.AutoReconnect&&last.Message=="status.device_off")?"等待耳机开机":"未连接";
-            bool setup=!offline&&last.NeedsPairing&&!Active&&!waiting;
+            bool setup=WaitingForPairing;
             Text("Status").Text=setup?"等待配对":state;
             Text("Status").ToolTip=captureError?"请检查默认音频设备和静音状态。":offline ? startupFailure : error ? "请确认耳机已开机，并且未被其他设备占用。" : null;
             Get<System.Windows.Shapes.Ellipse>("StatusDot").Fill=Active?green:waiting||starting?violet:error?yellow:gray;
@@ -497,6 +503,8 @@ namespace Aeris
         internal void Page(bool prefs)
         {
             editingKey=false;
+            welcomeFromSettings=false;
+            Get<Grid>("Welcome").Visibility=Visibility.Collapsed;
             if(flyoutOpen)CloseFlyoutPage();
             var src=Get<Grid>(prefs?"Home":"Prefs");
             var dst=Get<Grid>(prefs?"Prefs":"Home");
@@ -553,6 +561,7 @@ namespace Aeris
             }
             if(!editingKey)
             {
+                if(k==Key.Escape && WelcomeVisible){e.Handled=true;DismissWelcome();return;}
                 if(toneTab && Keyboard.Modifiers==ModifierKeys.None && studio.AuditionKey(k,e.IsRepeat)){e.Handled=true;return;}
                 if(k==Key.Escape){e.Handled=true;if(toneTab){if(!studio.Back())ShowTone(false);}else if(flyoutOpen)BackFromFlyout();else if(Settings)Page(false);else Close();}
                 return;

@@ -1,10 +1,10 @@
 using System;
 using System.Windows;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 
 namespace Aeris
 {
-    // Pure vector illustration. It is never a recording or a made-up bitrate history.
     static class Artwork
     {
         public static Brush Brush(string hex)
@@ -30,42 +30,20 @@ namespace Aeris
             return image;
         }
 
-        // Vector artwork generated in the window. No embedded device photograph.
-        public static ImageSource Headset()
+        // Decode the same embedded illustration at a lower resolution in the flyout.
+        public static ImageSource Headset(int height = 640)
         {
-            var drawing=new DrawingGroup();
-            using(var c=drawing.Open()){
-                c.DrawRectangle(Brushes.Transparent,null,new Rect(0,0,350,310));
-                var glow=new RadialGradientBrush(Color.FromArgb(95,118,95,227),Color.FromArgb(0,106,94,195));
-                c.DrawEllipse(glow,null,new Point(175,156),173,153);
-                void Arc(string color,double thickness,string geometry){
-                    var pen=new Pen(Brush(color),thickness){StartLineCap=PenLineCap.Round,EndLineCap=PenLineCap.Round};
-                    c.DrawGeometry(null,pen,Geometry.Parse(geometry));
-                }
-                Arc("#0A0A12",29,"M50,175 C24,-16 326,-16 300,175");
-                Arc("#45455A",22,"M50,173 C24,-16 326,-16 300,173");
-                Arc("#242633",18,"M50,174 C24,-7 326,-7 300,174");
-                Arc("#828399",1.2,"M39,149 C39,-21 311,-21 311,149");
-                var cup=new LinearGradientBrush();
-                cup.GradientStops.Add(new GradientStop(Color.FromRgb(104,103,131),0));
-                cup.GradientStops.Add(new GradientStop(Color.FromRgb(52,52,72),.24));
-                cup.GradientStops.Add(new GradientStop(Color.FromRgb(25,25,39),.73));
-                cup.GradientStops.Add(new GradientStop(Color.FromRgb(43,45,63),1));
-                for(int i=0;i<2;i++){
-                    c.PushTransform(new ScaleTransform(i==0?1:-1,1,175,155));
-                    c.PushTransform(new RotateTransform(-17,71,214));
-                    c.DrawRoundedRectangle(Brush("#12131E"),new Pen(Brush("#44465C"),2),new Rect(70,150,49,136),21,21);
-                    c.DrawRoundedRectangle(cup,new Pen(Brush("#7A7B94"),1.3),new Rect(33,142,57,148),26,26);
-                    c.DrawRoundedRectangle(Brush("#484A63"),null,new Rect(53,120,16,51),7,7);
-                    c.DrawLine(new Pen(Brush("#B6B5D7"),1),new Point(55,124),new Point(55,162));
-                    c.DrawEllipse(Brush("#AA9DFF"),null,new Point(54,253),2,2);
-                    c.Pop();c.Pop();
-                }
-                c.DrawImage(Mark(),new Rect(153,150,44,44));
+            using (var stream = typeof(Artwork).Assembly.GetManifestResourceStream("Headphones"))
+            {
+                var image = new BitmapImage();
+                image.BeginInit();
+                image.CacheOption = BitmapCacheOption.OnLoad;
+                image.DecodePixelHeight = height;
+                image.StreamSource = stream;
+                image.EndInit();
+                image.Freeze();
+                return image;
             }
-            var image=new DrawingImage(drawing);
-            image.Freeze();
-            return image;
         }
 
         // Static album illustration. The record is not an audio meter.

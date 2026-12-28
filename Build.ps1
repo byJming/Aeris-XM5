@@ -21,11 +21,12 @@ try {
     & .\Source\Logo.ps1
     $opts=@('/nologo','/noconfig','/target:winexe','/platform:x64','/langversion:latest','/optimize+','/deterministic','/debug-','/warnaserror','/utf8output','/codepage:65001',"/out:$dest",'/win32manifest:Desktop\Aeris.manifest','/resource:Desktop\Shell.xaml,Shell','/resource:Desktop\Studio.xaml,Studio','/win32icon:.build\Aeris.ico','/resource:.build\Aeris.ico,Icon')
     $opts+='/resource:Desktop\Orbit.xaml,Orbit'
+    $opts+='/resource:Desktop\Headphones.png,Headphones'
     $opts+='/resource:Source\Audio\Glimmer.wav,Glimmer'
     $files=@(Get-ChildItem -LiteralPath Desktop -Filter '*.cs' -File | ForEach-Object FullName)
     if($Mode -eq 'Tests'){
         $opts+='/define:QA'
-        $files+=@('Preview','RoomChecks','MediaTest','OrbitTest','EdgeTest','TransportTest') | ForEach-Object { "Source\Tests\$_.cs" }
+        $files+=@('Preview','RoomChecks','WelcomeChecks','MediaTest','OrbitTest','EdgeTest','TransportTest') | ForEach-Object { "Source\Tests\$_.cs" }
     }
     if($Mode -eq 'Screenshots'){
         $opts+='/define:SHOWCASE'

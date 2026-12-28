@@ -38,7 +38,7 @@ try {
     Invoke-WpfCheck Checks '--orbit' 'OrbitTest.log and preview-error.txt'
     & .\Build.ps1 -Mode Screenshots
     Invoke-WpfCheck Screenshots '' 'preview-error.txt'
-    foreach($name in 'auto','start','room','device','equalizer','pairing','first','flyout-settings'){
+    foreach($name in 'auto','start','room','device','equalizer','pairing','welcome','first','flyout-settings'){
         if(!(Test-Path -LiteralPath "$base\$name.png" -PathType Leaf)){throw "Missing screenshot $name"}
     }
     'Listening, mock IPC, offline SMTC, flyout, WPF and screenshot checks passed.'
