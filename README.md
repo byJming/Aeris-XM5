@@ -1,6 +1,6 @@
 <h1 align="center">Aeris</h1>
 
-<p align="center"><strong>在 Windows 11 上，用 LDAC 连接 Sony WH-1000XM5。</strong><br>
+<p align="center"><strong>在 Windows 11 上，用 LDAC 连接 Sony WH-1000XM5 或 WH-1000XM6。</strong><br>
 继续用你喜欢的播放器。看电量、调音量、切歌，把鼠标移到屏幕顶端就好。</p>
 
 <p align="center">
@@ -31,7 +31,7 @@
 
 ## 用自己的播放器听 LDAC
 
-Aeris 把 Windows 默认输出设备的共享音频送到 XM5。浏览器、音乐软件和本地播放器都可以照常使用，无需导入曲库。打开耳机面板就能看见当前编码、采样率和实际码率。
+Aeris 把 Windows 默认输出设备的共享音频送到耳机。浏览器、音乐软件和本地播放器都可以照常使用，无需导入曲库。打开耳机面板就能看见当前编码、采样率和实际码率。
 
 ![耳机面板示例。LDAC、耳机电量、音质模式与外放保护](docs/device.png)
 
@@ -41,7 +41,7 @@ Aeris 把 Windows 默认输出设备的共享音频送到 XM5。浏览器、音�
 
 ## 安装或升级
 
-适用于 **Windows 11 x64、WH-1000XM5 和兼容的 USB 蓝牙控制器**。在 [Releases](https://github.com/byJming/Aeris-XM5/releases) 选择需要的版本。两种包都包含桌面程序、蓝牙核心和驱动助手，无需另装 BlueCaster。
+适用于 **Windows 11 x64、WH-1000XM5 或 WH-1000XM6 和兼容的 USB 蓝牙控制器**。在 [Releases](https://github.com/byJming/Aeris-XM5/releases) 选择需要的版本。两种包都包含桌面程序、蓝牙核心和驱动助手，无需另装 BlueCaster。
 
 | 使用方式 | 选择的文件 | 如何打开 |
 | --- | --- | --- |
@@ -69,15 +69,15 @@ Aeris 把 Windows 默认输出设备的共享音频送到 XM5。浏览器、音�
 ![首次连接指南，提示准备有线键鼠并引导选择适配器、配对和设置外放保护](docs/welcome.png)
 
 1. 先准备好有线键鼠或触控板。点 **配对耳机**，核对要交给 Aeris 的适配器。若显示「Windows 蓝牙」，点「使用 WinUSB」并确认管理员授权，再重新选中它。已显示「WinUSB」时可以跳过切换。
-2. 耳机关机后长按电源键，听到配对提示再点 **搜索耳机**。若提示「准备固件」，按提示确认下载，再重新选择适配器。选中自己的 WH-1000XM5，点 **配对并连接**。
+2. 耳机关机后长按电源键，听到配对提示再点 **搜索耳机**。若提示「准备固件」，按提示确认下载，再重新选择适配器。选中自己的 WH-1000XM5 或 WH-1000XM6，点 **配对并连接**。
 3. 看到 **已连接** 和实际码率后，确认外放保护已开启，先调低耳机音量，再播放音乐。以后可让 Aeris 在托盘运行，按 **Ctrl + Alt + B** 连接或断开。
 
 <details>
 <summary>配对窗口与常见问题</summary>
 
-![选择 WinUSB 适配器，搜索并配对 WH-1000XM5](docs/pairing.png)
+![选择 WinUSB 适配器，搜索并配对 WH-1000XM5 或 WH-1000XM6](docs/pairing.png)
 
-- **搜不到耳机**　确认适配器显示 WinUSB，耳机在配对模式，广播名称为 WH-1000XM5。若提示需重启，可先重新插拔外置适配器。部分型号还需要厂商提供固件。参阅 [BlueCaster 适配器说明](https://seiyafunaokajp.github.io/BlueCaster/zh-CN/setup.html)。
+- **搜不到耳机**　确认适配器显示 WinUSB，耳机在配对模式，广播名称为 WH-1000XM5 或 WH-1000XM6。若提示需重启，可先重新插拔外置适配器。部分型号还需要厂商提供固件。参阅 [BlueCaster 适配器说明](https://seiyafunaokajp.github.io/BlueCaster/zh-CN/setup.html)。
 - **已连接却没有声音**　检查 Windows 默认输出设备是否正常，关闭播放器的独占模式。无需寻找名为 Aeris 的系统输出。
 - **关闭窗口后仍在播放**　蓝牙核心会留在托盘。单击托盘图标重开窗口，或在设置中选择「退出 Aeris」。
 - **未显示曲名**　确认「媒体控制」已开启，播放器支持 SMTC 并有可用会话。部分播放器只提供部分操作。

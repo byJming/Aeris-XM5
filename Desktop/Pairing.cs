@@ -173,7 +173,7 @@ namespace Aeris
                     if (!closed) await LoadAdapters("固件已就绪，请重新选择适配器并搜索耳机。");
                 }, true);
             }
-            return Run("正在搜索附近的 WH-1000XM5…", async () => {
+            return Run("正在搜索附近的 WH-1000XM5 / XM6…", async () => {
                 devices.ItemsSource = null;
                 var found = await bridge.Scan(selected);
                 if (closed) return;
@@ -257,7 +257,7 @@ namespace Aeris
     </Style>
   </ScrollViewer.Resources>
   <StackPanel Margin='22,18,22,20'>
-    <TextBlock FontSize='23' FontWeight='SemiBold' Text='连接 WH-1000XM5'/>
+    <TextBlock FontSize='23' FontWeight='SemiBold' Text='连接 WH-1000XM5 / XM6'/>
     <Border Background='#1E1F27' CornerRadius='16' Padding='16' Margin='0,14,0,0'>
       <StackPanel>
         <DockPanel>
@@ -281,7 +281,7 @@ namespace Aeris
         </DockPanel>
         <TextBlock Foreground='#BEBFCE' TextWrapping='Wrap' Margin='0,6,0,0'
           Text='耳机关机后，长按电源键直到听到蓝牙配对提示，再点击「搜索耳机」。'/>
-        <ListBox x:Name='Devices' AutomationProperties.Name='找到的 WH-1000XM5'/>
+        <ListBox x:Name='Devices' AutomationProperties.Name='找到的 WH-1000XM5 / XM6'/>
       </StackPanel>
     </Border>
     <TextBlock x:Name='Status' TextWrapping='Wrap' Margin='2,12,2,12' MinHeight='22' AutomationProperties.LiveSetting='Polite'/>

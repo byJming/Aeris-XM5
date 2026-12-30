@@ -1,7 +1,7 @@
 #requires -Version 7.0
 # Keep the archive independent of the user's working tree, profiles and logs.
 $ErrorActionPreference = 'Stop'
-$version = '1.7.0'
+$version = '1.8.0'
 $stem = "Aeris-$version-Windows-x64"
 $output = Join-Path $PSScriptRoot ".build\Release\$version"
 if (Test-Path -LiteralPath $output) {

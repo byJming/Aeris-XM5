@@ -51,11 +51,11 @@ index b4540dcdbe2af7e79429ce0f1e06a40c8c2747c7..f148d00c77003ffac0801f721ed4a281
              Ok(ServiceEvent::Loader(_)) => {}
 diff --git a/app/src/core/src/flyout.rs b/app/src/core/src/flyout.rs
 new file mode 100644
-index 0000000000000000000000000000000000000000..69883a06507a1586dbff13aafc1e51a2df5a5e36
+index 0000000000000000000000000000000000000000..5773db41c970df52e4d1b5936dbff4993ac25fbb
 --- /dev/null
 +++ b/app/src/core/src/flyout.rs
-@@ -0,0 +1,241 @@
-+//! XM5 connection prompts. Only the portable, non-elevated resident installs
+@@ -0,0 +1,240 @@
++//! XM5/XM6 connection prompts. Only the portable, non-elevated resident installs
 +//! this handler. Service events post to the tray without waiting for file I/O.
 +
 +use std::fs::{self, File};
@@ -70,15 +70,14 @@ index 0000000000000000000000000000000000000000..69883a06507a1586dbff13aafc1e51a2
 +
 +use crate::state::err;
 +
-+const TARGET: &str = "WH-1000XM5";
 +const COOLDOWN: Duration = Duration::from_secs(60);
 +
 +pub(crate) fn target(s: &Snapshot) -> bool {
 +    s.stream.state == StreamState::Streaming
-+        && s.stream.profile.as_deref() == Some(TARGET)
++        && matches!(s.stream.profile.as_deref(), Some("WH-1000XM5" | "WH-1000XM6"))
 +        && s.stream.broadcast.is_none()
 +        && s.stream.info.as_ref().is_some_and(|i| i.le.is_none())
-+        && s.profiles.iter().any(|p| p.name == TARGET && !p.le_audio)
++        && s.profiles.iter().any(|p| Some(p.name.as_str()) == s.stream.profile.as_deref() && !p.le_audio)
 +}
 +
 +#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -1472,7 +1471,7 @@ index d662a5738aab4c23f9a2861cff2cacc6f95ac489..05f8b7e33cc36890d3f44341acb44840
      /// end of the connection; other unreadable frames still end it
      #[test]
 diff --git a/app/src/core/src/state.rs b/app/src/core/src/state.rs
-index ad9e8bfacf7311f69ccbb8941c457adba2038904..c4fe8ce32f3e10ce6a988eec21d6c58469d4e95d 100644
+index ad9e8bfacf7311f69ccbb8941c457adba2038904..f983edecf84a21f6236fb83357538bc90ae16d09 100644
 --- a/app/src/core/src/state.rs
 +++ b/app/src/core/src/state.rs
 @@ -67,7 +67,7 @@ const MANUAL_STOP_GRACE: Duration = Duration::from_secs(15);
@@ -1861,7 +1860,7 @@ index ad9e8bfacf7311f69ccbb8941c457adba2038904..c4fe8ce32f3e10ce6a988eec21d6c584
                          };
                          // Auto-select turned on after the codec stopped the
                          // stream: the device connects again with Auto's
-@@ -8258,6 +8402,62 @@ mod tests {
+@@ -8258,6 +8402,68 @@ mod tests {
          assert!(connected_balloon("en", Some("WH"), &StreamStatus::default()).is_none());
      }
  
@@ -1891,6 +1890,12 @@ index ad9e8bfacf7311f69ccbb8941c457adba2038904..c4fe8ce32f3e10ce6a988eec21d6c584
 +        assert!(!crate::flyout::target(&snapshot));
 +        snapshot.stream.broadcast = None;
 +        assert!(crate::flyout::target(&snapshot));
++        snapshot.stream.profile = Some("WH-1000XM6".into());
++        assert!(!crate::flyout::target(&snapshot));
++        snapshot.profiles[0].name = "WH-1000XM6".into();
++        assert!(crate::flyout::target(&snapshot));
++        snapshot.stream.profile = Some("WH-1000XM5".into());
++        snapshot.profiles[0].name = "WH-1000XM5".into();
 +        state.snapshot.lock().unwrap().1.profiles = snapshot.profiles;
 +        *state.starting_profile.lock().unwrap() = snapshot.stream.profile;
 +
@@ -1924,7 +1929,7 @@ index ad9e8bfacf7311f69ccbb8941c457adba2038904..c4fe8ce32f3e10ce6a988eec21d6c584
      #[test]
      fn a_connection_is_announced_once_with_its_negotiated_codec() {
          let dir = std::env::temp_dir().join(format!("bluecaster-state-announce-{}", std::process::id()));
-@@ -8413,6 +8613,16 @@ mod tests {
+@@ -8413,6 +8619,16 @@ mod tests {
          assert_eq!(shown.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["c", "a", "b"]);
      }
  
@@ -1941,7 +1946,7 @@ index ad9e8bfacf7311f69ccbb8941c457adba2038904..c4fe8ce32f3e10ce6a988eec21d6c584
      #[test]
      fn saving_the_profile_in_use_restarts_it() {
          let status = |state, profile: Option<&str>| StreamStatus {
-@@ -9513,6 +9723,76 @@ mod tests {
+@@ -9513,6 +9729,76 @@ mod tests {
          assert_eq!(live_info(&ldac, live).map(|i| (i.bitrate_kbps, i.details)), Some((249, None)));
      }
  
@@ -2018,7 +2023,7 @@ index ad9e8bfacf7311f69ccbb8941c457adba2038904..c4fe8ce32f3e10ce6a988eec21d6c584
      #[test]
      fn live_codec_updates_only_a_streaming_snapshot() {
          let dir = std::env::temp_dir().join(format!("bluecaster-state-live-{}", std::process::id()));
-@@ -10034,6 +10314,90 @@ mod tests {
+@@ -10034,6 +10320,90 @@ mod tests {
          assert_eq!((r.quality, r.sample_rate, r.abr), (codec::Quality::High, Some(96000), true));
      }
  
@@ -2109,7 +2114,7 @@ index ad9e8bfacf7311f69ccbb8941c457adba2038904..c4fe8ce32f3e10ce6a988eec21d6c584
      #[test]
      fn le_audio_profiles_and_settings_map_both_ways() {
          let core = CoreProfile {
-@@ -10937,6 +11301,13 @@ mod tests {
+@@ -10937,6 +11307,13 @@ mod tests {
          assert_eq!(find_classic_profile(&list, "Bose | SBC XQ", "00:11:22:33:44:55"), None);
      }
  
@@ -3185,7 +3190,7 @@ index 27b3addd3b2300dcc519a5e3af48ddc5d697807d..c346b066764a352950137dac2586d98c
      fn refused_and_pending_responses_are_not_tracked() {
          let mut w = Vec::new();
 diff --git a/app/src/crates/bt-host/src/lib.rs b/app/src/crates/bt-host/src/lib.rs
-index 4b2e7b6cc9fa19b05df2f1871cb4ba420f12aede..1cb2b0b7d5d1e08c4bba1cf5ec8c89fe13c0d4b9 100644
+index 4b2e7b6cc9fa19b05df2f1871cb4ba420f12aede..67f1fff26154e523b49f9204c46521ca494b5536 100644
 --- a/app/src/crates/bt-host/src/lib.rs
 +++ b/app/src/crates/bt-host/src/lib.rs
 @@ -534,6 +534,17 @@ pub enum ConnectFailure {
@@ -3212,7 +3217,7 @@ index 4b2e7b6cc9fa19b05df2f1871cb4ba420f12aede..1cb2b0b7d5d1e08c4bba1cf5ec8c89fe
  
 +    /// Select device workarounds for the stream, including later reconnects.
 +    pub fn set_stream_peer(&self, addr: [u8; 6], name: &str) {
-+        self.shared.lock().xm5_peer = (name == "WH-1000XM5").then_some(addr);
++        self.shared.lock().xm5_peer = matches!(name, "WH-1000XM5" | "WH-1000XM6").then_some(addr);
 +    }
 +
      /// Connects A2DP signaling to `addr` and discovers its codecs
@@ -4216,7 +4221,7 @@ index f4b8dd36cfcc6f0fa1ac99843a5921ca5be7d43f..4ea391b0c7873b4c12397f954a74bc70
      fn sleep_marks_suspending_until_resume() {
          let p = PowerState::default();
 diff --git a/app/src/crates/core/src/stream.rs b/app/src/crates/core/src/stream.rs
-index b9316a98afd2f5178d075061ea9271cb252d5476..b4d4be1bac25121684b260a1e607940c98ea28ce 100644
+index b9316a98afd2f5178d075061ea9271cb252d5476..6e69cb039a8bb99a0f819aa5ee9a1e9e931a5d5c 100644
 --- a/app/src/crates/core/src/stream.rs
 +++ b/app/src/crates/core/src/stream.rs
 @@ -169,14 +169,7 @@ impl StreamRequest {
@@ -4253,7 +4258,7 @@ index b9316a98afd2f5178d075061ea9271cb252d5476..b4d4be1bac25121684b260a1e607940c
 +// Another output can still be using the same capture after the primary
 +// receiver leaves. The local capture backend also checks its actual source.
 +fn aeris_loopback_only(aeris: bool, name: &str, source: &SourceRequest, shared: bool) -> bool {
-+    aeris && name == "WH-1000XM5" && *source == SourceRequest::SystemLoopback && !shared
++    aeris && matches!(name, "WH-1000XM5" | "WH-1000XM6") && *source == SourceRequest::SystemLoopback && !shared
 +}
 +
  struct DeviceOffWait<'a> {
@@ -4284,7 +4289,7 @@ index b9316a98afd2f5178d075061ea9271cb252d5476..b4d4be1bac25121684b260a1e607940c
 +/// its first unanswered page. A user who disabled reconnect still sees
 +/// the normal retries and error.
 +fn aeris_single_page(instance_suffix: &str, name: &str, auto_reconnect: bool) -> bool {
-+    auto_reconnect && instance_suffix == "-aeris-preview" && name == "WH-1000XM5"
++    auto_reconnect && instance_suffix == "-aeris-preview" && matches!(name, "WH-1000XM5" | "WH-1000XM6")
 +}
 +
  fn connect_error(f: Option<ConnectFailure>) -> Msg {
@@ -4324,7 +4329,7 @@ index b9316a98afd2f5178d075061ea9271cb252d5476..b4d4be1bac25121684b260a1e607940c
          Ok(caps) => caps,
          Err(_) if stopped() => return inner.notify(StreamState::Idle, Msg::new("status.ready")),
 +        Err(ConnectFailure::NoAnswer) if page_once && inner.auto_reconnect() => {
-+            tracing::info!("connect: XM5 did not answer, listening for it to connect");
++            tracing::info!("connect: headset did not answer, listening for it to connect");
 +            return inner.notify(StreamState::Idle, Msg::new("status.ready"));
 +        }
          Err(f) => return inner.notify(StreamState::Error, rom_or(&host, connect_error(Some(f)))),
@@ -4453,7 +4458,7 @@ index b9316a98afd2f5178d075061ea9271cb252d5476..b4d4be1bac25121684b260a1e607940c
 +                // An XM5 turned back on may already have an open A2DP channel
 +                // with the right codec. Keep the full delay on retries and wake.
 +                if back_on && !restarted && attempt == 1 && kind == CodecKind::Ldac && host.xm5_ldac_ready(req.device) {
-+                    tracing::info!("reconnect: XM5 LDAC ready, ending the initial wait");
++                    tracing::info!("reconnect: headset LDAC ready, ending the initial wait");
 +                    break;
 +                }
                  if should_wait_for_late_device_off(back_on, restart_why, host.lost_to_the_device()) {
@@ -4492,7 +4497,7 @@ index b9316a98afd2f5178d075061ea9271cb252d5476..b4d4be1bac25121684b260a1e607940c
          headset.reconnected(inner);
          inner.notify(StreamState::Streaming, Msg::new("status.reconnected"));
          // The hearing aid's state after it
-@@ -4448,6 +4518,27 @@ mod tests {
+@@ -4448,6 +4518,29 @@ mod tests {
          assert!(!sbc_abr(&req("faststream", true), CodecKind::FastStream));
      }
  
@@ -4501,6 +4506,7 @@ index b9316a98afd2f5178d075061ea9271cb252d5476..b4d4be1bac25121684b260a1e607940c
 +        let name = "WH-1000XM5";
 +        let system = SourceRequest::SystemLoopback;
 +        assert!(aeris_loopback_only(true, name, &system, false));
++        assert!(aeris_loopback_only(true, "WH-1000XM6", &system, false));
 +        assert!(!aeris_loopback_only(false, name, &system, false));
 +        assert!(!aeris_loopback_only(true, "other", &system, false));
 +        assert!(!aeris_loopback_only(true, name, &system, true));
@@ -4511,6 +4517,7 @@ index b9316a98afd2f5178d075061ea9271cb252d5476..b4d4be1bac25121684b260a1e607940c
 +    #[test]
 +    fn aeris_single_page_requires_this_listener_and_device() {
 +        assert!(aeris_single_page("-aeris-preview", "WH-1000XM5", true));
++        assert!(aeris_single_page("-aeris-preview", "WH-1000XM6", true));
 +        assert!(!aeris_single_page("", "WH-1000XM5", true));
 +        assert!(!aeris_single_page("-aeris-preview-test", "WH-1000XM5", true));
 +        assert!(!aeris_single_page("-aeris-preview", "WH-1000XM4", true));

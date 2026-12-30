@@ -27,7 +27,7 @@ namespace Aeris
                 Capture("welcome");
                 ((Button)((Grid)guide.Children[0]).FindName("GuideBack")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Capture("first");
-                shell.Apply(new Headset{Online=true,State="streaming",Volume=40,Battery=80,Bitrate=990,
+                shell.Apply(new Headset{Model="WH-1000XM6",Online=true,State="streaming",Volume=40,Battery=80,Bitrate=990,
                     Rate=48000,Bits=24,Channels=2,Codec="LDAC",GuardAvailable=true,MuteOutput=true,Quality="abr"});
                 shell.ShowTone(true);
                 var studio=shell.studio;
@@ -75,7 +75,10 @@ namespace Aeris
                 adapters.ItemsSource=new[]{new Bridge.Option("1   USB 蓝牙适配器   ·   WinUSB","winusb","mock")};
                 if (assign.IsEnabled || restore.IsEnabled || connect.IsEnabled) throw new InvalidOperationException("Implicit selection");
                 adapters.SelectedIndex=0;
-                devices.ItemsSource=new[]{new Bridge.Option("WH-1000XM5   ·   尾号 00:01   ·   -45 dBm","","mock")};
+                devices.ItemsSource=new[]{
+                    new Bridge.Option("WH-1000XM6   ·   尾号 00:02   ·   -38 dBm","","mock6",model:"WH-1000XM6"),
+                    new Bridge.Option("WH-1000XM5   ·   尾号 00:01   ·   -45 dBm","","mock5",model:"WH-1000XM5")
+                };
                 devices.SelectedIndex=0;
                 if (!connect.IsEnabled || assign.IsEnabled || !restore.IsEnabled) throw new InvalidOperationException("Pairing controls");
                 window.UpdateLayout();

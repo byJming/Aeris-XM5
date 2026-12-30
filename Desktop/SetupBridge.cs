@@ -13,10 +13,10 @@ namespace Aeris
         // inside the bridge and recheck the selected adapter before any UAC.
         internal sealed class Option
         {
-            internal readonly string Label, Driver, Id, Radio, Firmware;
+            internal readonly string Label, Driver, Id, Radio, Firmware, Model;
             internal readonly bool NeedsRestart;
-            internal Option(string label, string driver, string id, string radio = "", string firmware = "", bool needsRestart = false)
-            { Label = label; Driver = driver; Id = id; Radio = radio; Firmware = firmware; NeedsRestart = needsRestart; }
+            internal Option(string label, string driver, string id, string radio = "", string firmware = "", bool needsRestart = false, string model = "")
+            { Label = label; Driver = driver; Id = id; Radio = radio; Firmware = firmware; NeedsRestart = needsRestart; Model = model; }
             public override string ToString() => Label;
         }
         Option[] radios = Array.Empty<Option>(), candidates = Array.Empty<Option>();
@@ -44,7 +44,7 @@ namespace Aeris
             string state = Text(Require(snapshot,"stream"),"state");
             if ((state != "idle" && state != "error") || Flag(snapshot,"scanning"))
                 throw new InvalidOperationException("请先断开耳机并等待搜索结束。");
-            return Require(snapshot,"settings");
+            return snapshot;
         }
 
         static Json[] List(Json reply) =>
@@ -110,7 +110,8 @@ namespace Aeris
         internal Task<Option[]> Scan(Option adapter) => Setup(async s => {
             candidates = Array.Empty<Option>();
             await CheckAdapter(s,adapter,"winusb").ConfigureAwait(false);
-            var settings = await Idle(s).ConfigureAwait(false);
+            var snapshot = await Idle(s).ConfigureAwait(false);
+            var settings = Require(snapshot,"settings");
             if (Text(settings,"adapter_id") != adapter.Id)
             {
                 settings["adapter_id"] = adapter.Id;
@@ -118,21 +119,27 @@ namespace Aeris
             }
             var list = List(await Request(s,"device.scan",new { seconds = 10 },60000).ConfigureAwait(false));
             return candidates = list.Where(d => !Flag(d,"le_audio") && Number(d,"rssi").HasValue &&
-                Text(d,"name").Trim().Equals(Target,StringComparison.OrdinalIgnoreCase) &&
+                Supported(Text(d,"name").Trim().ToUpperInvariant()) &&
                 Regex.IsMatch(Text(d,"address"),@"\A(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}\z"))
                 .OrderByDescending(d => Number(d,"rssi"))
-                .Select(d => new Option(Target + "   ·   尾号 " + Text(d,"address").Substring(12) +
-                    "   ·   " + Number(d,"rssi") + " dBm","",Text(d,"address"),adapter.Id)).ToArray();
+                .Select(d => {
+                    string model = Text(d,"name").Trim().ToUpperInvariant();
+                    return new Option(model + "   ·   尾号 " + Text(d,"address").Substring(12) +
+                        "   ·   " + Number(d,"rssi") + " dBm","",Text(d,"address"),adapter.Id,model:model);
+                }).ToArray();
         });
 
         internal Task Pair(Option device) => Setup(async s => {
-            var settings = await Idle(s).ConfigureAwait(false);
+            var snapshot = await Idle(s).ConfigureAwait(false);
+            var settings = Require(snapshot,"settings");
             if (!candidates.Contains(device) || Text(settings,"adapter_id") != device.Radio)
                 throw new InvalidOperationException("列表已过期，请重新搜索耳机。");
             if (!CanProtect(settings)) throw new InvalidOperationException(GuardUnavailable);
             var profile = Require(await Request(s,"aeris.profile").ConfigureAwait(false),"result");
+            profile["name"] = profile["device_name"] = device.Model;
             profile["device_address"] = device.Id;
-            await Request(s,"profile.save",new { profile, original_name = Target }).ConfigureAwait(false);
+            var previous = FindProfile(snapshot, device.Model);
+            await Request(s,"profile.save",new { profile, original_name = previous == null ? device.Model : Text(previous,"name") }).ConfigureAwait(false);
             if (!Flag(settings,"setup_done") || Flag(settings,"auto_codec"))
             {
                 if (!Flag(settings,"setup_done"))
@@ -141,7 +148,7 @@ namespace Aeris
                 settings["auto_codec"] = false;
                 await Request(s,"settings.set",new { settings },30000).ConfigureAwait(false);
             }
-            await Request(s,"stream.start",new { profile = Target },15000).ConfigureAwait(false);
+            await Request(s,"stream.start",new { profile = device.Model },15000).ConfigureAwait(false);
             candidates = Array.Empty<Option>();
             return true;
         });

@@ -41,10 +41,10 @@ cargo test --release --locked -p bt-host -p bluecaster-core -p bluecaster-core-e
 cargo test --release --locked -p a2dp-sink --lib
 ```
 
-`Package.ps1` 在 `.build/Release/1.7.0` 生成便携 ZIP、独立的 `-Setup.exe` 和 `SHA256SUMS.txt`。安装程序使用同一套 Roslyn 和 .NET Framework，内嵌 ZIP 与卸载工具。构建时核对版本、核心与驱动助手哈希和嵌入 ZIP，运行时逐文件验证。已有同版本目录时，请先另存。用下列命令验证生成的包。
+`Package.ps1` 在 `.build/Release/1.8.0` 生成便携 ZIP、独立的 `-Setup.exe` 和 `SHA256SUMS.txt`。安装程序使用同一套 Roslyn 和 .NET Framework，内嵌 ZIP 与卸载工具。构建时核对版本、核心与驱动助手哈希和嵌入 ZIP，运行时逐文件验证。已有同版本目录时，请先另存。用下列命令验证生成的包。
 
 ```powershell
-pwsh -NoProfile -File .\Installer\Build.ps1 -Test -Archive .\.build\Release\1.7.0\Aeris-1.7.0-Windows-x64.zip
+pwsh -NoProfile -File .\Installer\Build.ps1 -Test -Archive .\.build\Release\1.8.0\Aeris-1.8.0-Windows-x64.zip
 ```
 
 安装测试使用实际 ZIP、临时目录、快捷方式和进程私有的注册表文件，覆盖保留配置、失败回滚、拒绝覆盖外部文件与卸载。生产环境使用当前用户的安装目录和注册表。为兼容旧版的实例隔离与登录设置，内部管道和启动项名称仍沿用预览版命名。

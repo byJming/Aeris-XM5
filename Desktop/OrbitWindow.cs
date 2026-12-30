@@ -193,6 +193,7 @@ namespace Aeris
             if (closed) return;
             var before = last;
             last = state;
+            Element<TextBlock>("Model").Text = state.Model.Length == 0 ? "XM5 / XM6" : state.Model;
             bool active = state.OrbitStream != 0;
             if (before?.OrbitStream != state.OrbitStream || !state.Volume.HasValue)
             {

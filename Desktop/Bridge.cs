@@ -24,7 +24,7 @@ namespace Aeris
 
     public sealed partial class Bridge : IDisposable
     {
-        const string Target = "WH-1000XM5";
+        static bool Supported(string name) => name == "WH-1000XM5" || name == "WH-1000XM6";
         const string Toggle = "connect_toggle";
         const string Offline = "耳机服务尚未连接，请稍后重试。";
         const string GuardUnavailable = "无法读取外放保护配置，请检查个人配置文件。";
@@ -41,6 +41,7 @@ namespace Aeris
             internal bool Ready;
             internal bool Quitting;
             internal long OrbitStream;
+            internal string OrbitModel;
             internal Session(string name)
             {
                 Pipe = new NamedPipeClientStream(".", name, PipeDirection.InOut,
@@ -200,6 +201,7 @@ namespace Aeris
                         {
                             var value = Require(item, "value");
                             state["profiles"] = Get(value, "profiles");
+                            state["active_profile"] = Get(value, "active_profile");
                             changed = true;
                         }
                         else if (kind == "stream" || kind == "settings" || kind == "hotkeys_failed")
@@ -214,13 +216,17 @@ namespace Aeris
                 {
                     var view = View(state);
                     var stream = Require(state, "stream");
-                    bool target = view.State == "streaming" && Text(stream, "profile") == Target &&
+                    bool target = view.State == "streaming" && view.Model.Length != 0 && Text(stream, "profile") == view.Model &&
                         Get(stream, "broadcast") == null && Get(stream, "info") is Json info &&
-                        Get(info, "le") == null && FindProfile(state) != null;
+                        Get(info, "le") == null;
                     lock (gate)
                     {
                         if (!target) s.OrbitStream = 0;
-                        else if (s.OrbitStream == 0) s.OrbitStream = ++nextStream;
+                        else if (s.OrbitStream == 0 || s.OrbitModel != view.Model)
+                        {
+                            s.OrbitStream = ++nextStream;
+                            s.OrbitModel = view.Model;
+                        }
                         view.OrbitStream = s.OrbitStream;
                         s.Ready = true;
                     }
@@ -330,14 +336,14 @@ namespace Aeris
             var snapshot = Require(await Request(s, "state.snapshot").ConfigureAwait(false), "result");
             var settings = Require(snapshot, "settings");
             var profile = FindProfile(snapshot);
-            if (profile == null) throw new InvalidOperationException("找不到 WH-1000XM5 的经典蓝牙配置。");
+            if (profile == null) throw new InvalidOperationException("找不到支持的耳机配置，请重新配对。");
             if ((op == "start" || op == "quality" || (op == "auto" && value == 1) ||
                 (op == "hotkey" && !string.IsNullOrEmpty(text))) && !CanProtect(settings))
                 throw new InvalidOperationException(GuardUnavailable);
             switch (op)
             {
                 case "start":
-                    await Request(s, "stream.start", new { profile = Target }).ConfigureAwait(false);
+                    await Request(s, "stream.start", new { profile = Text(profile, "name") }).ConfigureAwait(false);
                     return;
                 case "quality":
                     if (text != "abr" && text != "sq" && text != "hq")
@@ -347,7 +353,7 @@ namespace Aeris
                     if (Quality(profile) == text) return;
                     profile["quality"] = text == "sq" ? "sq" : "hq";
                     profile["abr"] = text == "abr";
-                    await Request(s, "profile.save", new { profile, original_name = Target }).ConfigureAwait(false);
+                    await Request(s, "profile.save", new { profile, original_name = Text(profile, "name") }).ConfigureAwait(false);
                     return;
                 case "auto":
                     if (value != 0 && value != 1) throw new InvalidOperationException("自动连接设置无效。");
@@ -449,23 +455,43 @@ namespace Aeris
         // False is an explicit choice. Missing or malformed values are not.
         static bool CanProtect(Json s) => Flag(s, "developer_mode") && Flag(s, "volume_mixer") && Get(s, "mute_output") is bool;
         static string Quality(Json p) => Flag(p, "abr") ? "abr" : Text(p, "quality");
-        static Json FindProfile(Json state) => (Get(state, "profiles") as object[])?.OfType<Json>()
-            .FirstOrDefault(p => Text(p, "name") == Target && !Flag(p, "le_audio"));
+        // Reusing Data with an older build can leave both models in the list.
+        // Prefer the live stream, or the selected model when pairing, over list order.
+        static Json FindProfile(Json state, string pairingModel = null)
+        {
+            if (!(Get(state, "profiles") is object[] profiles)) return null;
+            var stream = Get(state, "stream") as Json;
+            string status = Text(stream, "state");
+            bool live = status == "connecting" || status == "streaming" || status == "reconnecting";
+            string preferred = pairingModel ?? (live ? Text(stream, "profile") : "");
+            string active = Text(state, "active_profile");
+            Json fallback = null;
+            foreach (var profile in profiles.OfType<Json>())
+            {
+                string name = Text(profile, "name");
+                if (!Supported(name) || Flag(profile, "le_audio")) continue;
+                if (name == preferred) return profile;
+                if (fallback == null || name == active) fallback = profile;
+            }
+            return fallback;
+        }
 
         static Headset View(Json state)
         {
             var stream = Require(state, "stream");
             var info = Get(stream, "info") as Json;
             var settings = Require(state, "settings");
+            var profile = FindProfile(state);
             return new Headset
             {
+                Model = Text(profile, "name"),
                 Online = true, State = Text(stream, "state"), Message = Text(Get(stream, "message") as Json, "key"),
-                NeedsPairing = FindProfile(state) == null || Get(settings, "setup_done") is false,
+                NeedsPairing = profile == null || Get(settings, "setup_done") is false,
                 Battery = Number(stream, "battery"), Volume = Number(stream, "volume"),
                 Codec = Text(info, "codec"), Bitrate = Number(stream, "slow_link") ?? Number(info, "bitrate_kbps") ?? 0,
                 Rate = Number(info, "sample_rate") ?? 0, Bits = Number(info, "bits") ?? 0,
                 Channels = Number(info, "channels") ?? 0,
-                Quality = Quality(FindProfile(state)), AutoConnect = Flag(settings, "connect_at_startup"),
+                Quality = Quality(profile), AutoConnect = Flag(settings, "connect_at_startup"),
                 AutoReconnect = Flag(settings, "auto_reconnect"), GuardAvailable = CanProtect(settings),
                 MuteOutput = CanProtect(settings) && Flag(settings, "mute_output"),
                 Hotkey = Text(Get(settings, "hotkeys") as Json, Toggle),

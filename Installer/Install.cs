@@ -213,7 +213,7 @@ namespace Aeris.Setup
                 dynamic link = shell.CreateShortcut(scratch);
                 link.TargetPath = Player;
                 link.WorkingDirectory = Path.GetDirectoryName(Player);
-                link.Description = "Aeris · WH-1000XM5";
+                link.Description = "Aeris · WH-1000XM5 / XM6";
                 link.Save();
                 changes.Move(scratch, path);
             }

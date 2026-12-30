@@ -3,8 +3,9 @@ namespace Aeris
     // Each notification owns a new snapshot. No device addresses leave the bridge.
     public sealed class Headset
     {
+        public string Model { get; internal set; } = "";
         public bool Online { get; internal set; }
-        // Nonzero only for the current classic XM5 stream.
+        // Nonzero only for the current classic XM5/XM6 stream.
         internal long OrbitStream { get; set; }
         public bool NeedsPairing { get; internal set; }
         public string State { get; internal set; } = "offline";
