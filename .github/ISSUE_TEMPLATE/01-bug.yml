@@ -1,0 +1,52 @@
+name: 故障反馈
+description: 安装失败、搜不到 XM5 或 XM6、声音异常、意外外放或界面问题
+title: "[故障] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        XM6 需要 [Aeris v1.8.0 或更新版本](https://github.com/byJming/Aeris-XM5/releases/latest)。如果遇到意外外放，请先暂停播放，不必再次复现。
+
+        **这里的内容会公开。** 请勿上传 Data 目录、配对密钥、完整日志或抓包。截图请遮住设备地址和尾号、用户名、曲名等个人信息。
+  - type: input
+    id: version
+    attributes:
+      label: Aeris 版本和安装方式
+      description: 在设置页底部或下载的文件名中可以找到版本。无法确认时可填“不清楚”。
+      placeholder: 例如 v1.8.0 安装版、v1.7.0 便携版或自行编译的提交号
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: 哪一步出了问题？
+      options:
+        - 安装、升级、启动或卸载
+        - 蓝牙适配器、驱动或恢复 Windows 蓝牙
+        - 搜索、配对、连接或重连
+        - 外放保护或意外出声
+        - 播放、音量、音质或调音
+        - 悬浮窗、媒体控制或其他界面
+        - 其他或不确定
+  - type: textarea
+    id: symptoms
+    attributes:
+      label: 发生了什么？
+      description: 按顺序写下操作、预期和实际结果。偶发问题可描述上一次发生时的情况。
+      placeholder: |
+        耳机已连上，关机再开机后，我以为会自动重连。
+        窗口一直显示“等待耳机开机”，手动点“连接耳机”后可以使用。
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: 耳机、蓝牙适配器和 Windows 版本
+      description: 只填已知信息。安装或界面问题可省略无关设备。
+      placeholder: 例如 WH-1000XM6，外置 USB 蓝牙适配器，Windows 11 24H2
+  - type: textarea
+    id: details
+    attributes:
+      label: 补充线索
+      description: 如有错误提示，可粘贴已脱敏的几行文字。也可以写明出现频率、上一个正常版本或已尝试的方法。

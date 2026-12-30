@@ -2,6 +2,16 @@
 /*
 !/.gitignore
 !/.gitattributes
+!/.github/
+/.github/*
+!/.github/pull_request_template.md
+!/.github/ISSUE_TEMPLATE/
+/.github/ISSUE_TEMPLATE/*
+!/.github/ISSUE_TEMPLATE/config.yml
+!/.github/ISSUE_TEMPLATE/01-bug.yml
+!/.github/ISSUE_TEMPLATE/02-device.yml
+!/.github/ISSUE_TEMPLATE/03-compatibility.yml
+!/.github/ISSUE_TEMPLATE/04-feature.yml
 !/LICENSE
 !/LICENSES/
 !/README.md

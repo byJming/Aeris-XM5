@@ -1,0 +1,23 @@
+name: 功能与体验建议
+description: 说说你希望改善的操作，或想让 Aeris 增加的功能
+title: "[建议] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        希望支持其他耳机？请使用[新耳机适配申请](https://github.com/byJming/Aeris-XM5/issues/new?template=02-device.yml)。
+        内容会公开，请隐去个人信息和设备标识，勿上传配置文件、完整日志或抓包。
+  - type: textarea
+    id: scenario
+    attributes:
+      label: 什么时候遇到了什么不便？
+      description: 说说你现在怎么做，以及希望达到什么效果。
+      placeholder: 例如全屏工作时不方便把鼠标移到屏幕顶部，希望用键盘直接打开耳机悬浮窗。
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 你设想的操作方式
+      description: 如果有具体想法，可以补充操作步骤、示意图或目前的临时办法。

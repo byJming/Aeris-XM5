@@ -1,0 +1,47 @@
+name: 分享耳机实测结果
+description: 分享耳机和蓝牙适配器的使用情况，成功、部分可用或未连上都欢迎
+title: "[实测] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **只写已经观察到的结果。** 不必为填表切换驱动、断开耳机或解除静音。已有同型号的 Issue 时，也可以直接回复。
+
+        反馈会公开。请勿上传 Data 目录、配对密钥、完整日志或抓包。截图请遮住设备地址和尾号、序列号、用户名及曲名。
+  - type: input
+    id: model
+    attributes:
+      label: 耳机品牌和完整型号
+      placeholder: 例如 Sony WH-1000XM6
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: 实测使用的 Aeris 版本
+      description: 自行编译或修改过的版本请注明提交号或改动，便于区分正式版和测试版。
+      placeholder: 例如 v1.8.0 便携版
+    validations:
+      required: true
+  - type: input
+    id: adapter
+    attributes:
+      label: 蓝牙适配器和 Windows 版本
+      description: 不清楚适配器型号时，可只写内置或外置。请勿粘贴设备实例路径。
+      placeholder: 例如内置 Intel 蓝牙，Windows 11 24H2
+  - type: input
+    id: codec
+    attributes:
+      label: 耳机面板显示的编码、采样率和码率
+      description: 按实际显示填写。没有连上或没注意时留空。
+      placeholder: 例如 LDAC，48 kHz，660～990 kbps
+  - type: textarea
+    id: results
+    attributes:
+      label: 实际使用情况
+      description: 可以写配对、播放、断电重连、外放保护、音量或悬浮窗的表现。未测的项目可跳过。
+      placeholder: |
+        首次搜索就能配对，听歌半小时没有断续。
+        耳机重新开机后自动连上，断开时扬声器仍保持静音。
+    validations:
+      required: true

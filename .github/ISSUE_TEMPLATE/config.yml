@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: 首次连接指南
+    url: https://github.com/byJming/Aeris-XM5#第一次连接
+    about: 查看适配器选择、耳机配对和常见问题
+  - name: 恢复 Windows 蓝牙
+    url: https://github.com/byJming/Aeris-XM5#恢复-windows-蓝牙
+    about: 了解如何恢复原始驱动，以及卸载前应做的准备

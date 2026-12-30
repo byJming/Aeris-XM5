@@ -133,13 +133,14 @@ Aeris 把 Windows 默认输出设备的共享音频送到耳机。浏览器、�
 
 感谢 [@xhxiaohui2233](https://github.com/xhxiaohui2233) 在 [PR #1](https://github.com/byJming/Aeris-XM5/pull/1) 中贡献 WH-1000XM6 支持。我们也欢迎其他型号的适配和实测反馈。
 
-- **想用其他耳机**　欢迎[提交 Issue](https://github.com/byJming/Aeris-XM5/issues/new)，写明耳机完整型号和已知的经典蓝牙广播名称。提需求无需切换驱动。
-- **已有测试结果**　请附上 Aeris 版本、蓝牙适配器型号、实际编码和码率，以及配对、断电重连和外放保护的表现。请隐去设备地址、个人信息和配对资料。
+- **想用其他耳机**　[申请适配新耳机](https://github.com/byJming/Aeris-XM5/issues/new?template=02-device.yml)只需填写品牌和完整型号，无需切换驱动。
+- **已有测试结果**　欢迎[分享实测结果](https://github.com/byJming/Aeris-XM5/issues/new?template=03-compatibility.yml)。请注明耳机型号、Aeris 版本和实际表现，未测试的项目可跳过。
+- **遇到问题或有新想法**　可以[反馈故障](https://github.com/byJming/Aeris-XM5/issues/new?template=01-bug.yml)或[提出功能建议](https://github.com/byJming/Aeris-XM5/issues/new?template=04-feature.yml)。已有同类 [Issue](https://github.com/byJming/Aeris-XM5/issues) 时，直接回复即可。
 - **想贡献代码**　可从[构建说明](BUILD-notes.md)开始。提交 PR 时请保留 XM5、XM6 的回归测试，并区分模拟测试、实机验证和仍待确认的部分。
 
 ## 项目说明
 
 - 这是独立的开源项目。耳机图为 AI 生成的示意图，外观细节以实物为准。截图和无声演示采用模拟数据。声波表示播放器状态，不采集音乐做可视化。
 - 安装、升级、卸载使用隔离目录和私有注册表验证。双型号配对、换机和播放器控制使用模拟环境测试。v1.8.0 尚未完成两款耳机从全新安装、驱动切换、配对播放到恢复驱动的实机验证。
-- 配对资料、设置和日志保存在本机。[反馈问题](https://github.com/byJming/Aeris-XM5/issues)时，请勿上传 `Data`、完整日志或含设备标识的截图。
+- 配对资料、设置和日志保存在本机。[新建 Issue](https://github.com/byJming/Aeris-XM5/issues/new/choose) 时，请勿上传 `Data`、配对密钥、完整日志或抓包。截图请遮住设备标识和个人信息。
 - Aeris 自有代码按 [MIT](LICENSE) 开源，核心基于 [BlueCaster](https://github.com/SeiyaFunaokaJP/BlueCaster)。**含 BTstack 的程序包仅限个人非商业用途**。本项目未获 Sony 的 LDAC 认证。详见[第三方声明](NOTICE.md)。

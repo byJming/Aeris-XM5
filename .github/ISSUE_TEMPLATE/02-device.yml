@@ -1,0 +1,29 @@
+name: 申请适配新耳机
+description: 希望 Aeris 支持其他型号，只知道耳机型号也可以提交
+title: "[适配] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        提交前可以先[搜索已有申请](https://github.com/byJming/Aeris-XM5/issues?q=is%3Aissue)，同型号可直接补充信息。XM5 或 XM6 使用异常请选[故障反馈](https://github.com/byJming/Aeris-XM5/issues/new?template=01-bug.yml)。
+
+        **无需安装程序或切换驱动。** 这里只需要公开的产品信息。请勿填写个人昵称、设备地址、序列号或配对资料。
+  - type: input
+    id: model
+    attributes:
+      label: 品牌和完整型号
+      description: 尽量保留型号中的字母、数字和后缀，方便区分外观相似的产品。
+      placeholder: 例如 Sony WH-1000XM4
+    validations:
+      required: true
+  - type: input
+    id: bluetooth-name
+    attributes:
+      label: 经典蓝牙广播名称
+      description: 如果知道耳机出厂时在蓝牙搜索列表中的名称，可以填在这里。改过名或不确定就留空。
+  - type: textarea
+    id: context
+    attributes:
+      label: 你希望用它做什么？
+      description: 可以补充使用场景、耳机支持的编码、厂商规格页，或说明是否愿意参与后续实测。
