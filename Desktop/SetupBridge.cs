@@ -138,7 +138,7 @@ namespace Aeris
             var profile = Require(await Request(s,"aeris.profile").ConfigureAwait(false),"result");
             profile["name"] = profile["device_name"] = device.Model;
             profile["device_address"] = device.Id;
-            var previous = FindProfile(snapshot);
+            var previous = FindProfile(snapshot, device.Model);
             await Request(s,"profile.save",new { profile, original_name = previous == null ? device.Model : Text(previous,"name") }).ConfigureAwait(false);
             if (!Flag(settings,"setup_done") || Flag(settings,"auto_codec"))
             {

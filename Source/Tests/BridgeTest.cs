@@ -163,7 +163,10 @@ namespace Aeris
         static void CheckSetup()
         {
             const string radio = "MOCK-RADIO-A", other = "MOCK-RADIO-B";
-            const string target = "WH-1000XM5", address = "02:00:00:00:00:11";
+            const string target = "WH-1000XM5", six = "WH-1000XM6", address = "02:00:00:00:00:11";
+            object Classic(string name) => new {
+                name, device_name = name, codec = "ldac", quality = "hq", abr = name == target, le_audio = false
+            };
             object[] Devices(string driver, bool restart = false) => new object[] {
                 new { instance_id = "", driver = "winusb", windows_name = "No ID" },
                 new { instance_id = "MOCK-UNSUPPORTED", driver = "other", windows_name = "Unused" },
@@ -171,8 +174,8 @@ namespace Aeris
                 new { instance_id = other, driver = "winusb", display_name = "Test radio B", restart_needed = true }
             };
             object Snapshot(string adapter = radio, string state = "idle", bool scanning = false,
-                            bool mixer = true, bool done = false, object[] profiles = null) => new {
-                stream = new { state }, scanning, profiles = profiles ?? Array.Empty<object>(),
+                            bool mixer = true, bool done = false, object[] profiles = null, string active = null) => new {
+                stream = new { state }, scanning, profiles = profiles ?? Array.Empty<object>(), active_profile = active,
                 settings = new { adapter_id = adapter, setup_done = done, developer_mode = true, volume_mixer = mixer,
                     mute_output = true, auto_codec = !done, auto_reconnect = false, connect_at_startup = false,
                     mock_extra = "preserved" }
@@ -282,25 +285,87 @@ namespace Aeris
             operation = bridge.Pair(found[0]);
             Request("state.snapshot", Snapshot(mixer:false));
             Rejected(operation, "保护");
-            operation = bridge.Pair(found[0]);
-            Request("state.snapshot", Snapshot(profiles:Profiles()));
-            Request("aeris.profile", new { name = target, codec = "ldac", quality = "hq", abr = true, le_audio = false });
-            var save = Request("profile.save");
-            var profile = (Json)save["profile"];
-            Check((string)save["original_name"] == target && (string)profile["device_address"] == address &&
-                (string)profile["name"] == "WH-1000XM6" && (string)profile["device_name"] == "WH-1000XM6" && (string)profile["codec"] == "ldac" &&
-                (bool)profile["abr"] && !(bool)profile["le_audio"], "save selected classic profile");
-            var changed = (Json)Request("settings.set")["settings"];
-            Check((bool)changed["setup_done"] && !(bool)changed["auto_codec"] && (bool)changed["auto_reconnect"] &&
-                (bool)changed["connect_at_startup"] && (bool)changed["mute_output"] &&
-                (string)changed["mock_extra"] == "preserved", "commit first setup");
-            Check((string)Request("stream.start")["profile"] == "WH-1000XM6", "connect saved profile");
-            operation.GetAwaiter().GetResult();
+            void Pair(Bridge.Option device, object before, string original, bool first = false)
+            {
+                var pairing = bridge.Pair(device);
+                Request("state.snapshot", before);
+                Request("aeris.profile", Classic(target));
+                var save = Request("profile.save");
+                var profile = (Json)save["profile"];
+                Check((string)save["original_name"] == original && (string)profile["device_address"] == device.Id &&
+                    (string)profile["name"] == device.Model && (string)profile["device_name"] == device.Model &&
+                    (string)profile["codec"] == "ldac" && (bool)profile["abr"] && !(bool)profile["le_audio"],
+                    "save selected classic profile " + original + " -> " + device.Model);
+                if (first)
+                {
+                    var changed = (Json)Request("settings.set")["settings"];
+                    Check((bool)changed["setup_done"] && !(bool)changed["auto_codec"] && (bool)changed["auto_reconnect"] &&
+                        (bool)changed["connect_at_startup"] && (bool)changed["mute_output"] &&
+                        (string)changed["mock_extra"] == "preserved", "commit first setup");
+                }
+                Check((string)Request("stream.start")["profile"] == device.Model, "connect saved profile");
+                pairing.GetAwaiter().GetResult();
+                var paired = ReceiveSnapshot(Snapshot(done:true, profiles:new object[] { profile }));
+                Check(!paired.NeedsPairing && paired.Model == device.Model, "recognize saved " + device.Model);
+            }
+            Pair(found[0], Snapshot(), six, first:true);
             operation = bridge.Pair(found[0]);
             Request("state.snapshot", Snapshot(done:true));
             Rejected(operation, "过期");
-            var paired = ReceiveSnapshot(Snapshot(done:true, profiles:new object[] { profile }));
-            Check(!paired.NeedsPairing && paired.Model == "WH-1000XM6", "识别已保存的 XM6");
+
+            void RePair(string model, string active, object[] profiles, string original)
+            {
+                var before = Snapshot(done:true, profiles:profiles, active:active);
+                var search = bridge.Scan(selected);
+                Request("adapter.list", Devices("winusb"));
+                Request("state.snapshot", before);
+                Request("device.scan", new[] { new { name = model, address, rssi = -50 } });
+                var device = search.GetAwaiter().GetResult()[0];
+                Check(device.Model == model, "scan " + model);
+                Pair(device, before, original);
+            }
+            RePair(target, six, new[] { Classic(six) }, six);
+            RePair(six, target, new[] { Classic(target) }, target);
+            var both = new[] { Classic(six), Classic(target) };
+            RePair(target, six, both, target);
+
+            // A restored Data folder can contain both profiles in either order.
+            var live = new {
+                stream = new { state = "streaming", profile = target, info = new { codec = "LDAC" } },
+                profiles = both, active_profile = six, settings = Settings()
+            };
+            var playing = ReceiveSnapshot(live);
+            Check(playing.Model == target && playing.Quality == "abr" && playing.OrbitStream != 0,
+                "stream takes precedence over active profile and list order");
+            var quality = bridge.Command("quality", text:"sq");
+            Request("state.snapshot", live);
+            var update = Request("profile.save");
+            var updated = (Json)update["profile"];
+            Check((string)update["original_name"] == target && (string)updated["name"] == target && (string)updated["quality"] == "sq",
+                "write quality to streaming profile");
+            quality.GetAwaiter().GetResult();
+
+            var idle = Snapshot(done:true, profiles:both, active:target);
+            var ready = ReceiveSnapshot(idle);
+            Check(ready.Model == target && ready.Quality == "abr" && ready.OrbitStream == 0, "idle active profile");
+            var start = bridge.Command("start");
+            Request("state.snapshot", idle);
+            Check((string)Request("stream.start")["profile"] == target, "connect active profile");
+            start.GetAwaiter().GetResult();
+            Write(new { type = "event", rev = 9, @event = new { kind = "profiles",
+                value = new { profiles = both, active_profile = six } } });
+            var switchedModel = Next();
+            Check(switchedModel.Model == six && switchedModel.Quality == "hq" && switchedModel.OrbitStream == 0,
+                "profiles event changes idle selection");
+            Write(new { type = "event", rev = 10, @event = new { kind = "stream",
+                value = new { state = "streaming", profile = six, info = new { codec = "LDAC" } } } });
+            var connected = Next();
+            Check(connected.Model == six && connected.OrbitStream != 0 && connected.OrbitStream != playing.OrbitStream,
+                "new flyout volume binding after model change");
+            var directSwitch = ReceiveSnapshot(live);
+            Check(directSwitch.OrbitStream != 0 && directSwitch.OrbitStream != connected.OrbitStream,
+                "invalidate the old volume binding even without an idle event");
+            Rejected(bridge.FlyoutVolume(connected.OrbitStream, 44), "连接");
             ReceiveSnapshot(State());
             Console.WriteLine("Offline first-run, adapter, driver and pairing checks passed.");
         }
