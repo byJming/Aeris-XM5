@@ -12,8 +12,8 @@ using System.Windows.Media.Imaging;
 
 [assembly: AssemblyTitle("Aeris XM5")]
 [assembly: AssemblyProduct("Aeris XM5")]
-[assembly: AssemblyVersion("1.7.0.0")]
-[assembly: AssemblyInformationalVersion("1.7.0")]
+[assembly: AssemblyVersion("1.8.0.0")]
+[assembly: AssemblyInformationalVersion("1.8.0")]
 
 namespace Aeris.Setup
 {
@@ -93,7 +93,7 @@ namespace Aeris.Setup
             cancel = Get<Button>("Cancel");
             busy = Get<ProgressBar>("Busy");
             Get<TextBlock>("Title").Text = Title = action + " Aeris";
-            Get<TextBlock>("Version").Text = Program.Release + "     ·     WH-1000XM5     /     Windows 11 x64";
+            Get<TextBlock>("Version").Text = Program.Release + "    ·    WH-1000XM5 / XM6    ·    Windows 11 x64";
             var folder = Get<TextBlock>("Folder");
             folder.Text = @"%LOCALAPPDATA%\Programs\Aeris XM5";
             folder.ToolTip = install.Root;

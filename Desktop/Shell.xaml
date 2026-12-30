@@ -378,7 +378,7 @@
         </Grid>
       </Button>
       <Grid Height="30" VerticalAlignment="Bottom">
-        <TextBlock VerticalAlignment="Center" Text="Aeris   1.7.0    ·    BlueCaster" Style="{StaticResource Caption}"/>
+        <TextBlock VerticalAlignment="Center" Text="Aeris   1.8.0    ·    BlueCaster" Style="{StaticResource Caption}"/>
         <Button Name="Quit" HorizontalAlignment="Right" Style="{StaticResource Bare}" Padding="6,3" Foreground="#C4C4D1" FontSize="13" Content="退出 Aeris"/>
       </Grid>
     </Grid>

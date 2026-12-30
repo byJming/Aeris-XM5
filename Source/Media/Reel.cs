@@ -97,7 +97,7 @@ namespace Aeris
         internal void Export(bool still) {
             docked=true;
             var playing=true;
-            Headset Fixture(int value) => new Headset { Online=true,OrbitStream=1,State="streaming",Battery=80,Volume=value };
+            Headset Fixture(int value) => new Headset { Model="WH-1000XM5",Online=true,OrbitStream=1,State="streaming",Battery=80,Volume=value };
             MediaInfo Song(bool active) => new MediaInfo {Playing=active,Title="微光",Artist="Aeris · 示例曲目",CanNext=true,CanPrevious=true,CanToggle=true};
             Update(Fixture(40)); DisplayMedia(Song(true)); StopMotion();
             var panel=(Grid)Content;
