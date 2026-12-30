@@ -139,7 +139,7 @@
           <Border Grid.Row="1" Style="{StaticResource Step}"><TextBlock Text="2" VerticalAlignment="Center" HorizontalAlignment="Center"/></Border>
           <StackPanel Grid.Row="1" Margin="42,2,0,0">
             <TextBlock Text="让耳机进入配对模式" FontSize="15" FontWeight="SemiBold"/>
-            <TextBlock Style="{StaticResource StepHint}" Text="耳机关机后长按电源键，听到配对提示再点「搜索耳机」。&#x0A;选中自己的 WH-1000XM5，点「配对并连接」。"/>
+            <TextBlock Style="{StaticResource StepHint}" Text="耳机关机后长按电源键，听到配对提示再点「搜索耳机」。&#x0A;选中自己的耳机，点「配对并连接」。"/>
           </StackPanel>
           <Border Grid.Row="2" Style="{StaticResource Step}"><TextBlock Text="3" VerticalAlignment="Center" HorizontalAlignment="Center"/></Border>
           <StackPanel Grid.Row="2" Margin="42,2,0,0">
@@ -240,7 +240,7 @@
   <Grid Name="DeviceLeft" Width="422" HorizontalAlignment="Left" Margin="0,66,0,32">
     <Image Name="Product" RenderOptions.BitmapScalingMode="HighQuality" Stretch="Uniform" Height="298" VerticalAlignment="Top" Margin="0,10,0,0" IsHitTestVisible="False"/>
     <StackPanel VerticalAlignment="Top" Margin="0,326,0,0" HorizontalAlignment="Center">
-      <TextBlock Text="WH-1000XM5" FontFamily="Segoe UI Variable Display, Segoe UI" FontWeight="SemiBold" FontSize="28" HorizontalAlignment="Center"/>
+      <TextBlock x:Name="Model" Text="WH-1000XM5 / XM6" FontFamily="Segoe UI Variable Display, Segoe UI" FontWeight="SemiBold" FontSize="28" HorizontalAlignment="Center"/>
       <StackPanel Orientation="Horizontal" Margin="0,11,0,0" HorizontalAlignment="Center">
         <Ellipse Name="StatusDot" Width="7" Height="7" Fill="#9698AA" Margin="0,1,8,0"/>
         <TextBlock Name="Status" FontSize="13.5" Foreground="#CACBD6" Text="正在启动"/>

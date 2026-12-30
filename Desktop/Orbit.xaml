@@ -86,7 +86,7 @@
             </Path.Stroke>
         </Path>
         <Image Name="Product" Width="66" Height="56" Canvas.Left="11" Canvas.Top="16" RenderOptions.BitmapScalingMode="HighQuality"/>
-        <TextBlock Canvas.Left="93" Canvas.Top="16" FontSize="16" FontWeight="SemiBold" Text="WH-1000XM5"/>
+        <TextBlock Canvas.Left="93" Canvas.Top="16" FontSize="16" FontWeight="SemiBold" x:Name="Model" Text="WH-1000XM5 / XM6"/>
         <Ellipse Name="Dot" Canvas.Left="212" Canvas.Top="25" Width="5" Height="5" Fill="#93DAFF"/>
         <TextBlock Name="Status" Canvas.Left="223" Canvas.Top="18.5" FontSize="12.5" FontFamily="Microsoft YaHei UI" Foreground="#B5E4FF" Text="未连接"/>
         <Border Canvas.Left="280" Canvas.Top="22" CornerRadius="3.1" BorderThickness="1.1"

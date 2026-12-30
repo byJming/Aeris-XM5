@@ -268,11 +268,13 @@ namespace Aeris
                 new { name = target, address = "invalid", rssi = -12 },
                 new { name = target, address },
                 new { name = target, address = "02:00:00:00:00:22", rssi = -82 },
-                new { name = " wh-1000xm5 ", address, rssi = -41 }
+                new { name = "WF-1000XM6", address, rssi = -30 },
+                new { name = "WH-1000XM6", address, le_audio = true, rssi = -35 },
+                new { name = " wh-1000xm6 ", address, rssi = -41 }
             });
             var found = scan.GetAwaiter().GetResult();
             Check((int)query["seconds"] == 10 && found.Length == 2 && found[0].Id == address &&
-                found[0].Label.Contains("00:11") && !found[0].Label.Contains(address), "classic scan filter, sort and mask");
+                found[0].Model == "WH-1000XM6" && found[1].Model == target && found[0].Label.Contains("00:11") && !found[0].Label.Contains(address), "classic scan filter, sort and mask");
 
             operation = bridge.Pair(found[0]);
             Request("state.snapshot", Snapshot(adapter:other));
@@ -281,22 +283,25 @@ namespace Aeris
             Request("state.snapshot", Snapshot(mixer:false));
             Rejected(operation, "保护");
             operation = bridge.Pair(found[0]);
-            Request("state.snapshot", Snapshot());
+            Request("state.snapshot", Snapshot(profiles:Profiles()));
             Request("aeris.profile", new { name = target, codec = "ldac", quality = "hq", abr = true, le_audio = false });
             var save = Request("profile.save");
             var profile = (Json)save["profile"];
             Check((string)save["original_name"] == target && (string)profile["device_address"] == address &&
-                (string)profile["name"] == target && (string)profile["codec"] == "ldac" &&
+                (string)profile["name"] == "WH-1000XM6" && (string)profile["device_name"] == "WH-1000XM6" && (string)profile["codec"] == "ldac" &&
                 (bool)profile["abr"] && !(bool)profile["le_audio"], "save selected classic profile");
             var changed = (Json)Request("settings.set")["settings"];
             Check((bool)changed["setup_done"] && !(bool)changed["auto_codec"] && (bool)changed["auto_reconnect"] &&
                 (bool)changed["connect_at_startup"] && (bool)changed["mute_output"] &&
                 (string)changed["mock_extra"] == "preserved", "commit first setup");
-            Check((string)Request("stream.start")["profile"] == target, "connect saved profile");
+            Check((string)Request("stream.start")["profile"] == "WH-1000XM6", "connect saved profile");
             operation.GetAwaiter().GetResult();
             operation = bridge.Pair(found[0]);
             Request("state.snapshot", Snapshot(done:true));
             Rejected(operation, "过期");
+            var paired = ReceiveSnapshot(Snapshot(done:true, profiles:new object[] { profile }));
+            Check(!paired.NeedsPairing && paired.Model == "WH-1000XM6", "识别已保存的 XM6");
+            ReceiveSnapshot(State());
             Console.WriteLine("Offline first-run, adapter, driver and pairing checks passed.");
         }
 

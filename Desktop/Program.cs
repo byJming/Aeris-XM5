@@ -7,7 +7,7 @@ using System.Windows;
 using System.Windows.Threading;
 
 [assembly: AssemblyTitle("Aeris")]
-[assembly: AssemblyDescription("WH-1000XM5 · LDAC")]
+[assembly: AssemblyDescription("WH-1000XM5 / XM6 · LDAC")]
 [assembly: AssemblyProduct("Aeris")]
 [assembly: AssemblyVersion("1.0.0.0")]
 [assembly: AssemblyFileVersion("1.7.0.0")]

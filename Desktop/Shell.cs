@@ -60,7 +60,7 @@ namespace Aeris
         public Shell(bool preview = false)
         {
             this.preview = preview;
-            Title = "Aeris  ·  WH-1000XM5";
+            Title = "Aeris  ·  WH-1000XM5 / XM6";
             WindowStyle = WindowStyle.None;
             ResizeMode = ResizeMode.CanMinimize;
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
@@ -308,6 +308,9 @@ namespace Aeris
             if (quitting) return;
             var previous=last;
             last=state;
+            string model = state.Model.Length == 0 ? "WH-1000XM5 / XM6" : state.Model;
+            Text("Model").Text = model;
+            Title = "Aeris  ·  " + model;
             if(!preview && previous.OrbitStream==0 && state.OrbitStream!=0)OrbitHost.RestoreEdge(bridge);
             if(flyoutOpen && previous.Online!=state.Online)ReadFlyoutSettings();
             if(toneTab && (previous.State!=state.State || previous.Online!=state.Online))studio.ConnectionChanged();
